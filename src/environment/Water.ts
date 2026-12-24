@@ -1,0 +1,36 @@
+import * as THREE from 'three';
+import { riverX, riverWidth, waterY } from './Terrain';
+
+export class Water {
+  readonly group = new THREE.Group();
+  private material: THREE.ShaderMaterial;
+  private falls: THREE.Mesh[] = [];
+  constructor() {
+    const vertices: number[] = [], indices: number[] = [], uv: number[] = [];
+    for(let i=0;i<=260;i++) {
+      const z=-140+i, w=riverWidth(z), x=riverX(z), y=waterY(z);
+      vertices.push(x-w,y,z,x+w,y,z); uv.push(0,i/260,1,i/260);
+      if(i<260) { const a=i*2; indices.push(a,a+2,a+1,a+1,a+2,a+3); }
+    }
+    const geometry=new THREE.BufferGeometry(); geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3)); geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); geometry.setIndex(indices); geometry.computeVertexNormals();
+    this.material=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{uTime:{value:0},uDeep:{value:new THREE.Color('#176d7b')},uShallow:{value:new THREE.Color('#60b8b3')}},vertexShader:`varying vec3 vWorld; varying vec2 vUv; uniform float uTime; void main(){vUv=uv; vec3 p=position; p.y+=sin(p.z*.8+uTime*1.4)*.035+sin(p.x*1.6+uTime)*.025; vWorld=(modelMatrix*vec4(p,1.0)).xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,fragmentShader:`
+      varying vec3 vWorld; varying vec2 vUv; uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+      void main(){float edge=abs(vUv.x-.5)*2.0; float n=noise(vWorld.xz*.65+vec2(uTime*.13,-uTime*.25)); float ripple=sin(vWorld.z*3.0+vWorld.x*2.0+uTime*1.6+n*3.0)*.5+.5;
+      vec3 view=normalize(cameraPosition-vWorld); float fres=pow(1.0-max(view.y,0.0),3.0); vec3 c=mix(uDeep,uShallow,edge*.25+n*.1); c=mix(c,vec3(.35,.62,.66),fres*.22);
+      float spec=pow(max(0.0,sin(vWorld.z*1.8+vWorld.x*.6+uTime*.7+n*4.0)),24.0); c+=vec3(.7,.9,.85)*spec*.1; c+=vec3(.08,.14,.13)*ripple*.1;
+      float foam=smoothstep(.92,.99,edge)*smoothstep(.6,.8,n); c=mix(c,vec3(.82,.95,.88),foam*.2); c=mix(c,vec3(.72,.84,.83),smoothstep(75.0,260.0,length(vWorld-cameraPosition))*.8); gl_FragColor=vec4(c,1.0);\n      #include <tonemapping_fragment>\n      #include <colorspace_fragment>}`});
+    const river=new THREE.Mesh(geometry,this.material); river.receiveShadow=true; river.name='Glacial river'; this.group.add(river);
+    this.addWaterfall();
+  }
+  private addWaterfall() {
+    const geo=new THREE.PlaneGeometry(8,10,8,20), pos=geo.attributes.position;
+    for(let i=0;i<pos.count;i++) { const y=pos.getY(i); pos.setZ(i,Math.sin(y*.3)*.3); }
+    const mat=new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,depthWrite:false,uniforms:{uTime:{value:0}},vertexShader:`varying vec2 vUv; uniform float uTime; void main(){vUv=uv; vec3 p=position; p.z+=sin(p.y*2.0+uTime*3.0)*.08; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,fragmentShader:`varying vec2 vUv; uniform float uTime; void main(){float streak=sin(vUv.x*95.0+sin(vUv.y*8.0-uTime*4.0)*2.0)*.5+.5; float a=.4+streak*.35; gl_FragColor=vec4(.7,.93,.94,a);}`});
+    const fall=new THREE.Mesh(geo,mat); fall.position.set(riverX(-94),5.8,-94); fall.rotation.x=-.45; this.falls.push(fall); this.group.add(fall);
+    const foamMat=new THREE.MeshBasicMaterial({color:'#d4f5ed',transparent:true,opacity:.5,depthWrite:false});
+    for(let i=0;i<8;i++) { const foam=new THREE.Mesh(new THREE.PlaneGeometry(2+i*.3,.7),foamMat); foam.rotation.x=-Math.PI/2; foam.position.set(riverX(-88)+(i%3-1)*2,1.5,-87-i*.6); this.group.add(foam); }
+  }
+  update(dt: number) { this.material.uniforms.uTime.value += dt; for(const f of this.falls) (f.material as THREE.ShaderMaterial).uniforms.uTime.value += dt; }
+}

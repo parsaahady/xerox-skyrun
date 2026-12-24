@@ -1,0 +1,9 @@
+export class FlightAudio {
+  private context:AudioContext|null=null;private oscillator:OscillatorNode|null=null;private gain:GainNode|null=null;private master:GainNode|null=null;volume=.3;muted=false;
+  start() {if(this.context){void this.context.resume();return;}try {this.context=new AudioContext();this.master=this.context.createGain();this.master.gain.value=this.muted?0:this.volume;this.master.connect(this.context.destination);this.oscillator=this.context.createOscillator();this.oscillator.type='sawtooth';this.oscillator.frequency.value=90;const filter=this.context.createBiquadFilter();filter.type='lowpass';filter.frequency.value=240;this.gain=this.context.createGain();this.gain.gain.value=.015;this.oscillator.connect(filter);filter.connect(this.gain);this.gain.connect(this.master);this.oscillator.start();}catch{ /* Audio is optional. */ }}
+  update(speed:number,active:boolean) {if(!this.context||!this.oscillator||!this.gain)return;this.oscillator.frequency.setTargetAtTime(80+speed*2,this.context.currentTime,.15);this.gain.gain.setTargetAtTime(active ? .018+speed*.0008 : 0,this.context.currentTime,.2);}
+  setVolume(v:number) {this.volume=v;if(this.master)this.master.gain.value=this.muted?0:v;}
+  setSound(enabled:boolean) {this.muted=!enabled;if(this.master)this.master.gain.value=this.muted?0:this.volume;}
+  toggleMute() {this.muted=!this.muted;if(this.master)this.master.gain.value=this.muted?0:this.volume;return this.muted;}
+  chime() {if(!this.context||!this.master)return;const o=this.context.createOscillator(),g=this.context.createGain();o.type='sine';o.frequency.setValueAtTime(660,this.context.currentTime);o.frequency.setValueAtTime(880,this.context.currentTime+.1);g.gain.setValueAtTime(.08,this.context.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.context.currentTime+.5);o.connect(g);g.connect(this.master);o.start();o.stop(this.context.currentTime+.5);}
+}
