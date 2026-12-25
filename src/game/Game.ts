@@ -6,7 +6,7 @@ import { DroneCamera, CAMERA_LOOK_RATE, CAMERA_POSITION_RATE } from '../drone/Dr
 import { DebugOverlay, firstOrderT90, cascadeT90 } from '../ui/DebugOverlay';
 import type { DebugStats } from '../ui/DebugOverlay';
 import { Webcam } from '../hand/Webcam';
-import { PoseTracker } from '../hand/PoseTracker';
+import { PoseTracker, HAND_TARGET_FPS } from '../hand/PoseTracker';
 import { SteeringController } from '../hand/Steering';
 import type { HandData, HandLabel, PosePoint, ControlOutput } from '../hand/TrackingTypes';
 import { Checkpoints } from '../gameplay/Checkpoints';
@@ -120,7 +120,7 @@ export class Game {
     return {
       now, cameraFps: this.webcam.cameraFps, videoWidth: this.webcam.video.videoWidth, videoHeight: this.webcam.video.videoHeight,
       poseInference: this.tracker.poseInference, handInference: this.tracker.handInference,
-      poseFps: this.tracker.poseFps, handFps: this.tracker.handFps, targetFps: this.settings.data.trackingFps,
+      poseFps: this.tracker.poseFps, handFps: this.tracker.handFps, targetFps: this.settings.data.trackingFps, handTargetFps: HAND_TARGET_FPS,
       poseAge, handAge, inputAge, inputSource,
       poseCapturedAt: this.tracker.poseCapturedAt, poseReceivedAt: this.tracker.poseReceivedAt,
       handCapturedAt: this.tracker.handCapturedAt, handReceivedAt: this.tracker.handReceivedAt,
@@ -138,5 +138,5 @@ export class Game {
       },
     };
   }
-  get diagnostics() { return { phase: this.phase, paused: this.paused, tracking: this.trackingEnabled, camera: !!this.webcam.stream, worker: this.tracker.workerMode, ready: this.tracker.ready, error: this.tracker.error, latency: this.tracker.latency, handLatency: this.tracker.handLatency, poseInference: this.tracker.poseInference, handInference: this.tracker.handInference, poseFps: this.tracker.poseFps, handFps: this.tracker.handFps, cameraFps: this.webcam.cameraFps, renderFps: this.renderFps, loopFps: this.loopFps, lite: this.lite, shadows: this.renderer.renderer.shadowMap.enabled, quality: this.renderer.quality, poseAge: this.tracker.poseCapturedAt ? performance.now() - this.tracker.poseCapturedAt : 0, handAge: this.tracker.handCapturedAt ? performance.now() - this.tracker.handCapturedAt : 0, delegates: this.tracker.delegates, pose: this.lastPose, hands: this.lastHands, steering: this.steering.value, verticalInput: this.control.verticalInput, turbo: this.flight.turbo, trackingValid: this.control.trackingValid, bodyValid: this.steering.bodyValid, handValid: this.steering.hand.valid, handConfidence: this.steering.hand.confidence, selectedHand: this.steering.hand.selected, gesture: this.steering.hand.gesture, altitude: this.flight.altitude, speed: this.flight.speed, position: this.flight.position.toArray(), distance: this.flight.distance, rings: this.checkpoints.index, score: this.checkpoints.score, timer: this.timer.elapsed, recovery: this.recoveryReason, fps: this.renderer.renderer.info.render.calls, pixelRatio: this.renderer.renderer.getPixelRatio(), canvas: [this.renderer.canvas.width, this.renderer.canvas.height], debug: this.debug.visible }; }
+  get diagnostics() { return { phase: this.phase, paused: this.paused, tracking: this.trackingEnabled, camera: !!this.webcam.stream, worker: this.tracker.workerMode, ready: this.tracker.ready, error: this.tracker.error, latency: this.tracker.latency, handLatency: this.tracker.handLatency, poseInference: this.tracker.poseInference, handInference: this.tracker.handInference, poseFps: this.tracker.poseFps, handFps: this.tracker.handFps, poseTargetFps: this.settings.data.trackingFps, handTargetFps: HAND_TARGET_FPS, cameraFps: this.webcam.cameraFps, renderFps: this.renderFps, loopFps: this.loopFps, lite: this.lite, shadows: this.renderer.renderer.shadowMap.enabled, quality: this.renderer.quality, poseAge: this.tracker.poseCapturedAt ? performance.now() - this.tracker.poseCapturedAt : 0, handAge: this.tracker.handCapturedAt ? performance.now() - this.tracker.handCapturedAt : 0, delegates: this.tracker.delegates, pose: this.lastPose, hands: this.lastHands, steering: this.steering.value, verticalInput: this.control.verticalInput, turbo: this.flight.turbo, trackingValid: this.control.trackingValid, bodyValid: this.steering.bodyValid, handValid: this.steering.hand.valid, handConfidence: this.steering.hand.confidence, selectedHand: this.steering.hand.selected, gesture: this.steering.hand.gesture, altitude: this.flight.altitude, speed: this.flight.speed, position: this.flight.position.toArray(), distance: this.flight.distance, rings: this.checkpoints.index, score: this.checkpoints.score, timer: this.timer.elapsed, recovery: this.recoveryReason, fps: this.renderer.renderer.info.render.calls, pixelRatio: this.renderer.renderer.getPixelRatio(), canvas: [this.renderer.canvas.width, this.renderer.canvas.height], debug: this.debug.visible }; }
 }

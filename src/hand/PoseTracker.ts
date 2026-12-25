@@ -3,6 +3,8 @@ import type { HandData, HandLabel, PosePoint } from './TrackingTypes';
 
 type Model = 'pose' | 'hand';
 type Delegate = 'GPU' | 'CPU';
+/** Hand inference is only needed for altitude and fist turbo; body pose drives steering. */
+export const HAND_TARGET_FPS = 5;
 interface Result { type: string; model: Model; landmarks?: PosePoint[]; hands?: HandData[]; latency?: number; time?: number; delegates?: Record<Model, Delegate>; message?: string; }
 const labels = (value: string): HandLabel | null => /left/i.test(value) ? 'Left' : /right/i.test(value) ? 'Right' : null;
 const gpuAvailable = () => { try { const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); const gl = canvas.getContext('webgl2') as WebGL2RenderingContext | null; if (!gl) return false; const ext = gl.getExtension('WEBGL_debug_renderer_info'); const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : ''; gl.getExtension('WEBGL_lose_context')?.loseContext(); return !/swiftshader|llvmpipe|softpipe|software/i.test(name); } catch { return false; } };
@@ -60,15 +62,19 @@ export class PoseTracker {
     this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, 640, 480); this.ctx.translate(640, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (640 - dw) / 2, (480 - dh) / 2, dw, dh); this.ctx.restore();
   }
   async update(video: HTMLVideoElement, fps = 15) {
-    const now = performance.now(), interval = 1000 / Math.max(12, Math.min(15, fps));
+    const now = performance.now(), poseInterval = 1000 / Math.max(12, Math.min(15, fps)), handInterval = 1000 / HAND_TARGET_FPS;
     if (!this.ready || this.closed || video.readyState < 2) return;
-    if (this.lastFrame.pose === 0 && this.lastFrame.hand === 0) this.lastFrame.hand = now - interval / 2;
+    if (this.lastFrame.pose === 0 && this.lastFrame.hand === 0) this.lastFrame.hand = now - handInterval / 2;
     const models: Model[] = [];
-    if (!this.busy.pose && now - this.lastFrame.pose >= interval) models.push('pose');
-    if (!this.busy.hand && now - this.lastFrame.hand >= interval) models.push('hand');
+    if (!this.busy.pose && now - this.lastFrame.pose >= poseInterval) models.push('pose');
+    if (!this.busy.hand && now - this.lastFrame.hand >= handInterval) models.push('hand');
     if (!models.length) return;
     this.drawFrame(video); this.frameTime = Math.max(this.frameTime + 1, now);
-    for (const model of models) { this.lastFrame[model] = now; this.busy[model] = true; }
+    for (const model of models) {
+      const interval = model === 'pose' ? poseInterval : handInterval, elapsed = now - this.lastFrame[model];
+      this.lastFrame[model] = this.lastFrame[model] > 0 ? now - (elapsed % interval) : now;
+      this.busy[model] = true;
+    }
     for (const model of models) {
       try {
         if (this.worker) { const bitmap = await createImageBitmap(this.canvas); if (this.closed || !this.worker) { bitmap.close(); this.busy[model] = false; return; } this.worker.postMessage({ type: 'frame', model, bitmap, timestamp: this.frameTime }, [bitmap]); }
