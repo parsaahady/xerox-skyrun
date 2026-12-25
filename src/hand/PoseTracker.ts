@@ -10,6 +10,7 @@ const gpuAvailable = () => { try { const canvas = typeof OffscreenCanvas !== 'un
 export class PoseTracker {
   landmarks: PosePoint[] = []; hands: HandData[] = [];
   ready = false; workerMode = false; latency = 0; handLatency = 0; lastSeen = 0; handLastSeen = 0; poseFps = 0; handFps = 0; error = ''; delegates: Record<Model, Delegate> = { pose: 'CPU', hand: 'CPU' };
+  poseInference = 0; handInference = 0; poseCapturedAt = 0; handCapturedAt = 0; poseReceivedAt = 0; handReceivedAt = 0;
   private worker: Worker | null = null; private pose: PoseLandmarker | null = null; private hand: GestureRecognizer | null = null;
   private canvas = document.createElement('canvas'); private ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
   private busy = { pose: false, hand: false }; private lastFrame = { pose: 0, hand: 0 }; private frameTime = 0; private closed = false; private failed = false; private generation = 0; private initCancel: (() => void) | null = null; private fpsTimes: Record<Model, number[]> = { pose: [], hand: [] }; private wasmPath = ''; private posePath = ''; private handPath = ''; private files: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>> | null = null;
@@ -51,8 +52,8 @@ export class PoseTracker {
       worker.postMessage({ type: 'init', wasmPath: this.wasmPath, posePath: this.posePath, handPath: this.handPath, bundlePath: new URL('wasm/vision_bundle.js', document.baseURI).href, gpu: gpuAvailable() });
     });
   }
-  private acceptPose(points: PosePoint[], latency: number, timestamp?: number) { this.landmarks = points; this.latency = timestamp ? Math.max(latency, performance.now() - timestamp) : latency; if (points.length > 24) this.lastSeen = performance.now(); this.busy.pose = false; this.recordFps('pose'); }
-  private acceptHand(hands: HandData[], latency: number, timestamp?: number) { this.hands = hands; this.handLatency = timestamp ? Math.max(latency, performance.now() - timestamp) : latency; this.handLastSeen = hands.length ? performance.now() : 0; this.busy.hand = false; this.recordFps('hand'); }
+  private acceptPose(points: PosePoint[], latency: number, timestamp?: number, capturedAt?: number) { const now = performance.now(); this.landmarks = points; this.poseInference = latency; this.poseCapturedAt = capturedAt ?? timestamp ?? now; this.poseReceivedAt = now; this.latency = timestamp ? Math.max(latency, now - timestamp) : latency; if (points.length > 24) this.lastSeen = now; this.busy.pose = false; this.recordFps('pose'); }
+  private acceptHand(hands: HandData[], latency: number, timestamp?: number, capturedAt?: number) { const now = performance.now(); this.hands = hands; this.handInference = latency; this.handCapturedAt = capturedAt ?? timestamp ?? now; this.handReceivedAt = now; this.handLatency = timestamp ? Math.max(latency, now - timestamp) : latency; this.handLastSeen = hands.length ? now : 0; this.busy.hand = false; this.recordFps('hand'); }
   private recordFps(model: Model) { const now = performance.now(), list = this.fpsTimes[model]; list.push(now); while (list.length > 1 && now - list[0] > 1500) list.shift(); const value = list.length > 1 ? (list.length - 1) * 1000 / (now - list[0]) : 0; if (model === 'pose') this.poseFps = value; else this.handFps = value; }
   private drawFrame(video: HTMLVideoElement) {
     const w = video.videoWidth || 1280, h = video.videoHeight || 720, ratio = Math.min(640 / w, 480 / h), dw = w * ratio, dh = h * ratio;
@@ -71,8 +72,8 @@ export class PoseTracker {
     for (const model of models) {
       try {
         if (this.worker) { const bitmap = await createImageBitmap(this.canvas); if (this.closed || !this.worker) { bitmap.close(); this.busy[model] = false; return; } this.worker.postMessage({ type: 'frame', model, bitmap, timestamp: this.frameTime }, [bitmap]); }
-        else if (model === 'pose' && this.pose) { const start = performance.now(); const result = this.pose.detectForVideo(this.canvas, this.frameTime); this.acceptPose(result.landmarks[0] ?? [], performance.now() - start); result.close(); }
-        else if (model === 'hand' && this.hand) { const start = performance.now(); const result = this.hand.recognizeForVideo(this.canvas, this.frameTime); const hands = result.landmarks.map((points, i) => { const category = result.handedness[i]?.[0], gesture = result.gestures[i]?.[0]; return { landmarks: points, handedness: labels(category?.categoryName ?? '') ?? 'Right', confidence: category?.score ?? 0, gesture: gesture?.categoryName ?? 'None', gestureConfidence: gesture?.score ?? 0 }; }); this.acceptHand(hands, performance.now() - start); }
+        else if (model === 'pose' && this.pose) { const start = performance.now(); const result = this.pose.detectForVideo(this.canvas, this.frameTime); this.acceptPose(result.landmarks[0] ?? [], performance.now() - start, undefined, this.frameTime); result.close(); }
+        else if (model === 'hand' && this.hand) { const start = performance.now(); const result = this.hand.recognizeForVideo(this.canvas, this.frameTime); const hands = result.landmarks.map((points, i) => { const category = result.handedness[i]?.[0], gesture = result.gestures[i]?.[0]; return { landmarks: points, handedness: labels(category?.categoryName ?? '') ?? 'Right', confidence: category?.score ?? 0, gesture: gesture?.categoryName ?? 'None', gestureConfidence: gesture?.score ?? 0 }; }); this.acceptHand(hands, performance.now() - start, undefined, this.frameTime); }
       } catch (e) { this.busy[model] = false; this.error = e instanceof Error ? e.message : String(e); if (!this.worker && this.delegates[model] === 'GPU') await this.fallbackModel(model); }
     }
   }
@@ -81,6 +82,6 @@ export class PoseTracker {
     const { PoseLandmarker, GestureRecognizer } = await import('@mediapipe/tasks-vision');
     try { if (model === 'pose') { this.pose?.close(); this.pose = await PoseLandmarker.createFromOptions(this.files, { baseOptions: { modelAssetPath: this.posePath, delegate: 'CPU' }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5, outputSegmentationMasks: false }); } else { this.hand?.close(); this.hand = await GestureRecognizer.createFromOptions(this.files, { baseOptions: { modelAssetPath: this.handPath, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 }); } this.delegates[model] = 'CPU'; this.error = ''; this.lastFrame[model] = 0; } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
   }
-  resetTracking() { this.landmarks = []; this.hands = []; this.lastSeen = 0; this.handLastSeen = 0; this.busy = { pose: false, hand: false }; this.lastFrame = { pose: 0, hand: 0 }; this.fpsTimes = { pose: [], hand: [] }; }
+  resetTracking() { this.landmarks = []; this.hands = []; this.lastSeen = 0; this.handLastSeen = 0; this.busy = { pose: false, hand: false }; this.lastFrame = { pose: 0, hand: 0 }; this.fpsTimes = { pose: [], hand: [] }; this.poseInference = 0; this.handInference = 0; this.poseCapturedAt = 0; this.handCapturedAt = 0; this.poseReceivedAt = 0; this.handReceivedAt = 0; }
   close() { this.generation++; this.closed = true; this.ready = false; this.failed = false; this.initCancel?.(); this.initCancel = null; this.worker?.terminate(); this.worker = null; this.pose?.close(); this.pose = null; this.hand?.close(); this.hand = null; this.files = null; this.resetTracking(); }
 }

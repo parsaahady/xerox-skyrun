@@ -93,3 +93,8 @@
 @media(max-height:650px){#app .hero{top:13%}#app .camera-card{margin-top:10px;margin-bottom:10px}#app .camera-view{max-height:none}#app .sidebar-section{gap:6px;padding-top:8px}#app .sidebar-help p{display:none}#app .calibration-content{padding:14px}#app .calibration-content h2{font-size:22px}#app .race-hud{top:14px}#app .guidance{top:80px}}
 @media(prefers-reduced-motion:reduce){#app *{animation:none!important;transition:none!important}}
 
+
+/* Toggleable diagnostics overlay (Backquote or F3). Measurement only; never intercepts input. */
+#app .debug-overlay{position:fixed;top:88px;left:14px;z-index:45;margin:0;padding:9px 12px;background:rgba(4,16,24,.9);border:1px solid rgba(128,248,222,.45);border-radius:5px;color:#d8fff5;font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;pointer-events:none;letter-spacing:0;max-width:calc(100vw - 28px);overflow:hidden}
+#app .debug-overlay.hidden{display:none}
+@media(max-width:760px){#app .debug-overlay{top:68px;left:8px;font-size:8px;max-width:calc(100vw - 16px)}}

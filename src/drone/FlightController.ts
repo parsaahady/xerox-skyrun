@@ -8,6 +8,10 @@ export interface FlightSettings { forwardSpeed: number; turboSpeed: number; maxL
 export const defaultFlightSettings: FlightSettings = { forwardSpeed: FORWARD_SPEED, turboSpeed: TURBO_SPEED, maxLateralSpeed: MAX_LATERAL_SPEED, boundary: MAX_LATERAL, minAltitude: MIN_ALTITUDE, defaultAltitude: DEFAULT_ALTITUDE, maxAltitude: MAX_ALTITUDE, climbSpeed: CLIMB_SPEED, descentSpeed: DESCENT_SPEED };
 export type Collision = 'ground' | 'boundary' | null;
 export type FlightInput = Pick<ControlOutput, 'steering' | 'verticalInput' | 'turbo'>;
+export const LATERAL_VELOCITY_TAU = .18;
+export const VERTICAL_VELOCITY_TAU = .16;
+export const ROLL_RESPONSE_RATE = 7;
+export const PITCH_RESPONSE_RATE = 4;
 export class FlightController {
   readonly position = new THREE.Vector3(); readonly previous = new THREE.Vector3(); readonly startPosition = new THREE.Vector3(); readonly velocity = new THREE.Vector3(); readonly course = new RaceCourse(); readonly settings = { ...defaultFlightSettings }; readonly forward = new THREE.Vector3(0, 0, -1); readonly center = new THREE.Vector3(); readonly tangent = new THREE.Vector3(); readonly safePosition = new THREE.Vector3();
   distance = 0; yaw = 0; pitch = 0; roll = 0; speed = 0; lateralVelocity = 0; verticalVelocity = 0; altitude = DEFAULT_ALTITUDE; turbo = false; collision: Collision = null; recovering = false;
@@ -29,17 +33,17 @@ export class FlightController {
     this.distance = Math.min(this.course.length, this.distance + forward * dt);
     const steering = clamp(controls.steering, -1, 1), vertical = clamp(controls.verticalInput, -1, 1);
     const target = steering * this.settings.maxLateralSpeed;
-    this.lateralVelocity += (target - this.lateralVelocity) * (1 - Math.exp(-dt / .18));
+    this.lateralVelocity += (target - this.lateralVelocity) * (1 - Math.exp(-dt / LATERAL_VELOCITY_TAU));
     this.position.x += this.lateralVelocity * dt;
     const verticalTarget = vertical * (vertical > 0 ? this.settings.climbSpeed : this.settings.descentSpeed);
-    this.verticalVelocity += (verticalTarget - this.verticalVelocity) * (1 - Math.exp(-dt / .16));
+    this.verticalVelocity += (verticalTarget - this.verticalVelocity) * (1 - Math.exp(-dt / VERTICAL_VELOCITY_TAU));
     if ((this.altitude >= this.settings.maxAltitude && verticalTarget > 0) || (this.altitude <= this.settings.minAltitude && verticalTarget < 0)) this.verticalVelocity = 0;
     this.altitude = clamp(this.altitude + this.verticalVelocity * dt, this.settings.minAltitude, this.settings.maxAltitude);
     this.course.sample(this.distance, this.center, this.tangent); this.position.z = this.center.z;
     this.position.y = altitudeReference(this.position.z) + this.altitude;
     this.velocity.set(this.lateralVelocity, this.verticalVelocity, -forward); this.speed = forward;
-    this.roll += (-steering * .24 - this.roll) * (1 - Math.exp(-dt * 7));
-    this.pitch += (-.035 - vertical * .045 - this.pitch) * (1 - Math.exp(-dt * 4)); this.yaw = 0;
+    this.roll += (-steering * .24 - this.roll) * (1 - Math.exp(-dt * ROLL_RESPONSE_RATE));
+    this.pitch += (-.035 - vertical * .045 - this.pitch) * (1 - Math.exp(-dt * PITCH_RESPONSE_RATE)); this.yaw = 0;
     this.collision = this.collisionAt(); if (this.collision) this.recover();
   }
   get recoveryProgress() { return this.recovering ? clamp(1 - this.recoveryLeft / .65, 0, 1) : 0; }
