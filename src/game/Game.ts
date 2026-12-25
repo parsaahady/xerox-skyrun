@@ -3,8 +3,10 @@ import { GameScene } from './Scene';
 import { Drone } from '../drone/Drone';
 import { FlightController, LATERAL_VELOCITY_TAU, VERTICAL_VELOCITY_TAU } from '../drone/FlightController';
 import { DroneCamera, CAMERA_LOOK_RATE, CAMERA_POSITION_RATE } from '../drone/DroneCamera';
-import { DebugOverlay, firstOrderT90, cascadeT90 } from '../ui/DebugOverlay';
+import { DebugOverlay } from '../ui/DebugOverlay';
 import type { DebugStats } from '../ui/DebugOverlay';
+import { firstOrderT90, oneEuroCascadeT90, oneEuroT90 } from './Smoothing';
+import { TUNING } from './Tuning';
 import { Webcam, CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS } from '../hand/Webcam';
 import { PoseTracker, HAND_TARGET_FPS, POSE_INPUT_WIDTH, POSE_INPUT_HEIGHT } from '../hand/PoseTracker';
 import { SteeringController } from '../hand/Steering';
@@ -118,6 +120,8 @@ export class Game {
     if (tracking && this.steering.bodyValid && Number.isFinite(poseAge)) { inputAge = poseAge; inputSource = 'body'; }
     if (tracking && this.steering.hand.valid && Number.isFinite(handAge) && (!Number.isFinite(inputAge) || handAge > inputAge)) { inputAge = handAge; inputSource = 'hand'; }
     const bodyTau = this.steering.smoothing, handTau = this.steering.hand.smoothing;
+    const bodyFilter = { tau: bodyTau, beta: TUNING.input.oneEuro.bodyBeta, derivativeCutoffHz: TUNING.input.oneEuro.derivativeCutoffHz };
+    const handFilter = { tau: handTau, beta: TUNING.input.oneEuro.handBeta, derivativeCutoffHz: TUNING.input.oneEuro.derivativeCutoffHz };
     const probe = this.tracker.workerMode ? this.tracker.gpu.worker : this.tracker.gpu.main;
     const gpuProbe = probe ?? { available: false, vendor: '', renderer: '', software: false };
     return {
@@ -132,14 +136,14 @@ export class Game {
       delegates: { ...this.tracker.delegates },
       delegateMode: this.launch.delegate, requestedDelegates: { ...this.tracker.requestedDelegates }, backendNotes: { ...this.tracker.backendNotes },
       gpuProbe: { ...gpuProbe, scope: this.tracker.workerMode ? 'worker' : 'main-thread' },
-      tuning: { bodySmoothing: bodyTau, handSmoothing: handTau },
+      tuning: { bodySmoothing: bodyTau, handSmoothing: handTau, bodyBeta: TUNING.input.oneEuro.bodyBeta, handBeta: TUNING.input.oneEuro.handBeta },
       t90: {
-        bodySmoothing: firstOrderT90(bodyTau) * 1000, handSmoothing: firstOrderT90(handTau) * 1000,
+        bodySmoothing: oneEuroT90(bodyFilter) * 1000, handSmoothing: oneEuroT90(handFilter) * 1000,
         lateralVelocity: firstOrderT90(LATERAL_VELOCITY_TAU) * 1000, verticalVelocity: firstOrderT90(VERTICAL_VELOCITY_TAU) * 1000,
-        steeringToLateralVelocity: cascadeT90([bodyTau, LATERAL_VELOCITY_TAU]) * 1000,
-        handToVerticalVelocity: cascadeT90([handTau, VERTICAL_VELOCITY_TAU]) * 1000,
+        steeringToLateralVelocity: oneEuroCascadeT90(bodyFilter, [LATERAL_VELOCITY_TAU]) * 1000,
+        handToVerticalVelocity: oneEuroCascadeT90(handFilter, [VERTICAL_VELOCITY_TAU]) * 1000,
         cameraPosition: firstOrderT90(1 / CAMERA_POSITION_RATE) * 1000, cameraLook: firstOrderT90(1 / CAMERA_LOOK_RATE) * 1000,
-        steeringToCamera: cascadeT90([bodyTau, LATERAL_VELOCITY_TAU, 1 / CAMERA_POSITION_RATE]) * 1000,
+        steeringToCamera: oneEuroCascadeT90(bodyFilter, [LATERAL_VELOCITY_TAU, 1 / CAMERA_POSITION_RATE]) * 1000,
       },
     };
   }

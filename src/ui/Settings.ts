@@ -1,9 +1,10 @@
 import { icon } from './icons';
 import type { Quality } from '../game/World';
+import { TUNING } from '../game/Tuning';
 import type { Sensitivity } from '../hand/TrackingTypes';
 
 export interface SettingsData { bodySensitivity: Sensitivity; handSensitivity: Sensitivity; bodySmoothing: number; handSmoothing: number; trackingFps: number; normalSpeed: number; turboSpeed: number; invertSteering: boolean; quality: Quality; volume: number; sound: boolean; preview: boolean; deviceId: string; }
-export const defaults: SettingsData = { bodySensitivity: 'medium', handSensitivity: 'medium', bodySmoothing: .14, handSmoothing: .14, trackingFps: 15, normalSpeed: 8, turboSpeed: 12, invertSteering: false, quality: 'medium', volume: .3, sound: true, preview: true, deviceId: '' };
+export const defaults: SettingsData = { bodySensitivity: 'medium', handSensitivity: 'medium', bodySmoothing: TUNING.input.steering.smoothing, handSmoothing: TUNING.input.hand.smoothing, trackingFps: 15, normalSpeed: 8, turboSpeed: 12, invertSteering: false, quality: 'medium', volume: .3, sound: true, preview: true, deviceId: '' };
 const key = 'xerox-skyrun-settings';
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
 const sensitivity = (v: unknown): v is Sensitivity => v === 'low' || v === 'medium' || v === 'high';

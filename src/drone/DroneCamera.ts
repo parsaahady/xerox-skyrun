@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { FlightController } from './FlightController';
+import { TUNING } from '../game/Tuning';
 
-export const CAMERA_POSITION_RATE = 6;
-export const CAMERA_LOOK_RATE = 8;
-export const CAMERA_FOV_RATE = 3;
+export const CAMERA_POSITION_RATE = TUNING.camera.positionRate;
+export const CAMERA_LOOK_RATE = TUNING.camera.lookRate;
+export const CAMERA_FOV_RATE = TUNING.camera.fovRate;
 
 export class DroneCamera {
   readonly camera = new THREE.PerspectiveCamera(55, 1, .1, 480);

@@ -12,7 +12,7 @@ export interface DebugStats {
   requestedDelegates: { pose: string; hand: string };
   backendNotes: { pose: string; hand: string };
   gpuProbe: { available: boolean; vendor: string; renderer: string; software: boolean; scope: string };
-  tuning: { bodySmoothing: number; handSmoothing: number };
+  tuning: { bodySmoothing: number; handSmoothing: number; bodyBeta: number; handBeta: number };
   t90: {
     bodySmoothing: number; handSmoothing: number;
     lateralVelocity: number; verticalVelocity: number;
@@ -21,24 +21,7 @@ export interface DebugStats {
   };
 }
 
-/** Time for a first-order exponential filter (time constant tau) to reach 90% of a step. */
-export function firstOrderT90(tau: number) { return tau * Math.log(10); }
-
-/** Time for a cascade of first-order filters in series to reach 90% of a unit step. */
-export function cascadeT90(taus: number[], dt = .001, limit = 10) {
-  if (!taus.length) return 0;
-  const y = new Array<number>(taus.length).fill(0);
-  for (let t = dt; t <= limit; t += dt) {
-    let input = 1;
-    for (let i = 0; i < taus.length; i++) {
-      const alpha = 1 - Math.exp(-dt / taus[i]);
-      y[i] += (input - y[i]) * alpha;
-      input = y[i];
-    }
-    if (y[y.length - 1] >= .9) return t;
-  }
-  return limit;
-}
+export { firstOrderT90, cascadeT90 } from '../game/Smoothing';
 
 export class DebugOverlay {
   readonly element: HTMLElement;
@@ -76,7 +59,7 @@ export class DebugOverlay {
       `DELEGATES  mode ${s.delegateMode}  requested pose ${s.requestedDelegates.pose} / hand ${s.requestedDelegates.hand}  active pose ${s.delegates.pose} / hand ${s.delegates.hand}${softwareGl ? '  [SOFTWARE GL]' : ''}`,
       `GL PROBE  ${s.gpuProbe.scope}  available ${s.gpuProbe.available ? 'yes' : 'no'}  software ${s.gpuProbe.software ? 'yes' : 'no'}  renderer "${gpuName}"  vendor "${s.gpuProbe.vendor || 'unknown'}"`,
       `BACKEND NOTES  pose ${note(s.backendNotes.pose)}  hand ${note(s.backendNotes.hand)}`,
-      `SMOOTH 90%  body ${f(s.t90.bodySmoothing, 0)} ms  hand ${f(s.t90.handSmoothing, 0)} ms  (tau ${f(s.tuning.bodySmoothing, 3)} / ${f(s.tuning.handSmoothing, 3)} s)`,
+      `SMOOTH 90%  body ${f(s.t90.bodySmoothing, 0)} ms  hand ${f(s.t90.handSmoothing, 0)} ms  (One Euro tau ${f(s.tuning.bodySmoothing, 3)} / ${f(s.tuning.handSmoothing, 3)} s, β ${f(s.tuning.bodyBeta, 2)} / ${f(s.tuning.handBeta, 2)})`,
       `PHYSICS 90%  lateral vel ${f(s.t90.lateralVelocity, 0)} ms  vertical vel ${f(s.t90.verticalVelocity, 0)} ms`,
       `CASCADE 90%  body→lateral vel ${f(s.t90.steeringToLateralVelocity, 0)} ms  hand→vertical vel ${f(s.t90.handToVerticalVelocity, 0)} ms`,
       `CAMERA 90%  follow ${f(s.t90.cameraPosition, 0)} ms  look ${f(s.t90.cameraLook, 0)} ms  steer→camera ${f(s.t90.steeringToCamera, 0)} ms`,

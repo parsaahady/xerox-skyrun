@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import { clamp } from '../game/math';
 import { heightAt, waterY } from '../environment/Terrain';
 import { RaceCourse, DEFAULT_ALTITUDE, MIN_ALTITUDE, MAX_ALTITUDE, CLIMB_SPEED, DESCENT_SPEED, FORWARD_SPEED, TURBO_SPEED, MAX_LATERAL, MAX_LATERAL_SPEED, altitudeReference } from '../gameplay/RaceCourse';
+import { TUNING } from '../game/Tuning';
 import type { ControlOutput } from '../hand/TrackingTypes';
 
 export interface FlightSettings { forwardSpeed: number; turboSpeed: number; maxLateralSpeed: number; boundary: number; minAltitude: number; defaultAltitude: number; maxAltitude: number; climbSpeed: number; descentSpeed: number; }
 export const defaultFlightSettings: FlightSettings = { forwardSpeed: FORWARD_SPEED, turboSpeed: TURBO_SPEED, maxLateralSpeed: MAX_LATERAL_SPEED, boundary: MAX_LATERAL, minAltitude: MIN_ALTITUDE, defaultAltitude: DEFAULT_ALTITUDE, maxAltitude: MAX_ALTITUDE, climbSpeed: CLIMB_SPEED, descentSpeed: DESCENT_SPEED };
 export type Collision = 'ground' | 'boundary' | null;
 export type FlightInput = Pick<ControlOutput, 'steering' | 'verticalInput' | 'turbo'>;
-export const LATERAL_VELOCITY_TAU = .18;
-export const VERTICAL_VELOCITY_TAU = .16;
-export const ROLL_RESPONSE_RATE = 7;
-export const PITCH_RESPONSE_RATE = 4;
+export const LATERAL_VELOCITY_TAU = TUNING.flight.lateralVelocityTau;
+export const VERTICAL_VELOCITY_TAU = TUNING.flight.verticalVelocityTau;
+export const ROLL_RESPONSE_RATE = TUNING.flight.rollRate;
+export const PITCH_RESPONSE_RATE = TUNING.flight.pitchRate;
 export class FlightController {
   readonly position = new THREE.Vector3(); readonly previous = new THREE.Vector3(); readonly startPosition = new THREE.Vector3(); readonly velocity = new THREE.Vector3(); readonly course = new RaceCourse(); readonly settings = { ...defaultFlightSettings }; readonly forward = new THREE.Vector3(0, 0, -1); readonly center = new THREE.Vector3(); readonly tangent = new THREE.Vector3(); readonly safePosition = new THREE.Vector3();
   distance = 0; yaw = 0; pitch = 0; roll = 0; speed = 0; lateralVelocity = 0; verticalVelocity = 0; altitude = DEFAULT_ALTITUDE; turbo = false; collision: Collision = null; recovering = false;

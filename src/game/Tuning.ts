@@ -1,0 +1,17 @@
+/** Single source of truth for input, flight and camera responsiveness tuning. */
+export const TUNING = {
+  input: {
+    steering: {
+      deadZone: .07, maxSteering: .35, smoothing: .14, graceMs: 500, neutralAfterMs: 1000,
+      calibrationMs: 700, directionTestMs: 250, directionThreshold: .18,
+    },
+    hand: {
+      deadZone: .05, maxMovement: .8, smoothing: .14, confidence: .5, fistOnMs: 200, fistOffMs: 120,
+      gestureConfidence: .6, neutralMs: 700,
+    },
+    /** One Euro adaptive smoothing: beta boosts cutoff on fast movement while base tau suppresses rest jitter. */
+    oneEuro: { bodyBeta: .45, handBeta: .45, derivativeCutoffHz: 1 },
+  },
+  flight: { lateralVelocityTau: .18, verticalVelocityTau: .16, rollRate: 7, pitchRate: 4 },
+  camera: { positionRate: 6, lookRate: 8, fovRate: 3 },
+};
