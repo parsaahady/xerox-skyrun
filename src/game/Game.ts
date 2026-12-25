@@ -34,7 +34,7 @@ const rate = (times: number[], span = 1000) => { while (times.length > 1 && time
 export class Game {
   readonly renderer: Renderer; readonly scene: GameScene; readonly drone: Drone; readonly flight: FlightController; readonly camera: DroneCamera; readonly checkpoints: Checkpoints; readonly menu: Menu; readonly hud: HUD; readonly settings: Settings; readonly webcam: Webcam; readonly tracker: PoseTracker; readonly playerLock = new PlayerLock(); readonly preview: CameraPreview; readonly steering: SteeringController; readonly audio: FlightAudio; readonly debug: DebugOverlay; readonly timer = new RaceTimer(); readonly launch: LaunchOptions; readonly lite: boolean;
   phase: Phase = 'menu'; playing = false; paused = false; trackingEnabled = false; cameraLoading = false; result: RaceResult | null = null; control: ControlOutput = emptyControl();
-  private keys = new Set<string>(); private lastTime = performance.now(); private lastRender = 0; private shadowTime = 0; private hudTime = 0; private warmupFrames = 2; private devices: MediaDeviceInfo[] = []; private resizeObserver: ResizeObserver | null = null; private countdownStart = 0; private resumeAfterCalibration = false; private wasRecovering = false; private modalKind: 'settings' | 'controls' | 'pause' | null = null; private lastPose: PosePoint[] = []; private lastHands: HandData[] = []; private recoveryReason = ''; private cameraGeneration = 0; private calibrationStage = ''; private lastFps = 0; private renderFrameTimes: number[] = []; private renderFps = 0; private loopFrameTimes: number[] = []; private loopFps = 0; private lastDebug = 0;
+  private keys = new Set<string>(); private lastTime = performance.now(); private lastRender = 0; private shadowTime = 0; private hudTime = 0; private warmupFrames = 2; private devices: MediaDeviceInfo[] = []; private resizeObserver: ResizeObserver | null = null; private countdownStart = 0; private resumeAfterCalibration = false; private wasRecovering = false; private modalKind: 'settings' | 'controls' | 'pause' | null = null; private lastPose: PosePoint[] = []; private lastHands: HandData[] = []; private pendingTakeover = false; private recoveryReason = ''; private cameraGeneration = 0; private calibrationStage = ''; private lastFps = 0; private renderFrameTimes: number[] = []; private renderFps = 0; private loopFrameTimes: number[] = []; private loopFps = 0; private lastDebug = 0;
   constructor(readonly root: HTMLElement) {
     this.launch = parseLaunchOptions(typeof location === 'undefined' ? '' : location.search); this.lite = this.launch.lite;
     this.menu = new Menu(root, { start: () => this.start(), settings: () => this.showSettings(), controls: () => this.showControls(), camera: () => void this.toggleCamera(), preview: () => this.settings.change({ preview: !this.settings.data.preview }), fullscreen: () => void this.fullscreen(), sidebar: () => this.toggleSidebar(), handChoice: label => this.chooseHand(label), recalibrate: () => this.recalibrate() });
@@ -74,7 +74,7 @@ export class Game {
     catch (e) { if (generation !== this.cameraGeneration) return; const message = e instanceof Error ? e.message : String(e); this.stopCamera(); this.preview.status('OFFLINE'); this.menu.toast(message.includes('Permission') || message.includes('denied') ? 'Camera permission denied. Keyboard fallback is available.' : message.includes('NotFound') ? 'No webcam found. Keyboard fallback is available.' : `Camera unavailable. ${message.slice(0, 70)}`); if (this.phase === 'calibration') this.root.querySelector<HTMLElement>('#calibration-subtitle')!.textContent = 'Camera unavailable. Allow access or use the keyboard.'; }
     finally { if (generation === this.cameraGeneration) this.cameraLoading = false; }
   }
-  private stopCamera() { this.cameraGeneration++; this.cameraLoading = false; this.webcam.stop(); this.tracker.close(); this.trackingEnabled = false; this.playerLock.reset(); this.preview.reset(); this.steering.value = 0; this.steering.bodyValid = false; this.steering.hand.valid = false; this.steering.hand.value = 0; this.steering.hand.gesture = 'NONE'; this.steering.hand.confidence = 0; this.steering.hand.clearTurbo(); this.control = emptyControl(); }
+  private stopCamera() { this.cameraGeneration++; this.cameraLoading = false; this.webcam.stop(); this.tracker.close(); this.trackingEnabled = false; this.playerLock.reset(); this.pendingTakeover = false; this.preview.reset(); this.steering.value = 0; this.steering.bodyValid = false; this.steering.hand.valid = false; this.steering.hand.value = 0; this.steering.hand.gesture = 'NONE'; this.steering.hand.confidence = 0; this.steering.hand.clearTurbo(); this.control = emptyControl(); }
   private showControls() { if (this.phase === 'race') { this.paused = true; this.timer.pause(); } this.modalKind = 'controls'; controls(this.root, () => this.closeModal()); }
   private showSettings() { if (this.phase === 'race') { this.paused = true; this.timer.pause(); } this.modalKind = 'settings'; this.settings.open(this.devices); void this.webcam.devices().then(devices => { if (devices.length) { this.devices = devices; if (this.settings.isOpen) this.settings.setDevices(devices); } }).catch(() => {}); }
   private closeModal() { if (this.settings.isOpen) { this.settings.close(); return; } const modal = this.root.querySelector<HTMLElement>('#modal-root')!; modal.classList.remove('open'); modal.innerHTML = ''; this.modalKind = null; if (this.phase === 'race' && this.paused) { this.paused = false; this.timer.resume(); } }
@@ -86,7 +86,9 @@ export class Game {
   private pose(now: number) {
     if (!this.trackingEnabled || !this.tracker.ready) return [];
     const fresh = this.tracker.lastSeen === 0 || now - this.tracker.lastSeen < 1000;
-    return this.playerLock.update(fresh ? this.tracker.poses : [], now).pose ?? [];
+    const lock = this.playerLock.update(fresh ? this.tracker.poses : [], now);
+    if (lock.takeover) this.pendingTakeover = true;
+    return lock.pose ?? [];
   }
   private hands(now: number) { return this.trackingEnabled && this.tracker.ready && (this.tracker.handLastSeen === 0 || now - this.tracker.handLastSeen < 350) ? this.tracker.hands : []; }
   private toggleSidebar() { this.root.classList.toggle('sidebar-expanded'); this.updateSidebarButton(); this.resize(); }
@@ -98,6 +100,11 @@ export class Game {
     this.loopFrameTimes.push(now); this.loopFps = rate(this.loopFrameTimes, 1000); this.renderFps = rate(this.renderFrameTimes, 1000);
     if (this.trackingEnabled && this.webcam.stream) void this.tracker.update(this.webcam.video, this.settings.data.trackingFps);
     const points = this.pose(now), hands = this.hands(now); this.lastPose = points; this.lastHands = hands; this.preview.draw(points, hands, this.steering.hand.selected);
+    if (this.pendingTakeover) {
+      this.pendingTakeover = false;
+      if (this.phase === 'menu') this.menu.toast('NEW PLAYER READY');
+      else { this.start(); this.menu.toast('NEW PLAYER · CALIBRATING'); }
+    }
     if (this.phase === 'calibration') { this.control = this.steering.update(points, hands, now, controlDt); this.renderCalibration(); if (this.steering.stage === 'done' && !this.steering.calibrating) this.beginCountdown(); }
     if (this.phase === 'countdown') { const remaining = Math.min(3, 3 - Math.floor((now - this.countdownStart) / 1000)); this.root.querySelector<HTMLElement>('#countdown')!.textContent = String(Math.max(1, remaining)); if (remaining <= 0) this.startRace(); }
     if (this.phase === 'menu' && this.trackingEnabled) this.control = this.steering.update(points, hands, now, controlDt);
