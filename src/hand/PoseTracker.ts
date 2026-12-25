@@ -3,9 +3,8 @@ import type { HandData, HandLabel, PosePoint } from './TrackingTypes';
 import type { DelegatePreference } from '../game/LaunchOptions';
 import { chooseDelegate, failureNote, isSoftwareRenderer } from './Delegate';
 import type { Delegate, GpuProbe, Model } from './Delegate';
+import { clampPoseFps, handTargetFps } from '../game/Tuning';
 
-/** Hand inference is only needed for altitude and fist turbo; body pose drives steering. */
-export const HAND_TARGET_FPS = 5;
 /** Shared inference input size. A 4:3 frame matches the 640×480 camera capture without letterboxing. */
 export const POSE_INPUT_WIDTH = 320;
 export const POSE_INPUT_HEIGHT = 240;
@@ -39,7 +38,7 @@ export class PoseTracker {
   private worker: Worker | null = null; private pose: PoseLandmarker | null = null; private hand: GestureRecognizer | null = null;
   private canvas = document.createElement('canvas'); private ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
   private busy = { pose: false, hand: false }; private lastFrame = { pose: 0, hand: 0 }; private frameTime = 0; private closed = false; private failed = false; private generation = 0; private initCancel: (() => void) | null = null; private fpsTimes: Record<Model, number[]> = { pose: [], hand: [] }; private wasmPath = ''; private posePath = ''; private handPath = ''; private files: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>> | null = null;
-  constructor(readonly delegatePreference: DelegatePreference = 'auto') { this.canvas.width = POSE_INPUT_WIDTH; this.canvas.height = POSE_INPUT_HEIGHT; }
+  constructor(readonly delegatePreference: DelegatePreference = 'auto', readonly lite = false) { this.canvas.width = POSE_INPUT_WIDTH; this.canvas.height = POSE_INPUT_HEIGHT; }
   async init() {
     if (this.ready) return;
     const generation = ++this.generation; this.closed = false;
@@ -96,7 +95,7 @@ export class PoseTracker {
     this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, POSE_INPUT_WIDTH, POSE_INPUT_HEIGHT); this.ctx.translate(POSE_INPUT_WIDTH, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (POSE_INPUT_WIDTH - dw) / 2, (POSE_INPUT_HEIGHT - dh) / 2, dw, dh); this.ctx.restore();
   }
   async update(video: HTMLVideoElement, fps = 15) {
-    const now = performance.now(), poseInterval = 1000 / Math.max(12, Math.min(15, fps)), handInterval = 1000 / HAND_TARGET_FPS;
+    const now = performance.now(), poseInterval = 1000 / clampPoseFps(fps), handInterval = 1000 / handTargetFps(this.lite, fps);
     if (!this.ready || this.closed || video.readyState < 2) return;
     if (this.lastFrame.pose === 0 && this.lastFrame.hand === 0) this.lastFrame.hand = now - handInterval / 2;
     const models: Model[] = [];

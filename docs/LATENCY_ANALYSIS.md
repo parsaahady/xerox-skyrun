@@ -147,6 +147,6 @@ I cannot run a physical webcam or the RTX 3050 GPU here. On the target machine:
 
 ## 8. Phase 2 status
 
-Implemented in Phase 2 (each as a separate commit, see `docs/PHASE2_PERFORMANCE.md`): dead-code cleanup before Step 1; Step 1 `?lite=1` low-performance mode and actual-render FPS tracking; Step 2 hand inference at ~5 FPS; Step 3 640×480 capture and 320×240 inference input; Step 4 `?delegate=cpu`/`gpu` override and verifiable backend reporting; Step 5 central tuning module and One Euro input smoothing; Step 6 faster flight lateral/vertical physics; Step 7 tighter camera follow/look/FOV response.
+Implemented in Phase 2 (each as a separate commit, see `docs/PHASE2_PERFORMANCE.md`): dead-code cleanup before Step 1; Step 1 `?lite=1` low-performance mode and actual-render FPS tracking; Step 2 hand inference at ~5 FPS in lite mode (normal mode uses the pose rate); Step 3 640×480 capture and 320×240 inference input; Step 4 `?delegate=cpu`/`gpu` override and verifiable backend reporting; Step 5 central tuning module and One Euro input smoothing; Step 6 faster flight lateral/vertical physics; Step 7 tighter camera follow/look/FOV response.
 
 Still open for later: scheduler cadence (Phase 1 finding #9), HandLandmarker model swap, exhibition main-player lock and automatic new-player takeover without reload, and optional dead-zone/fist hysteresis tuning with approval.

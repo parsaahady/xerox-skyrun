@@ -15,3 +15,8 @@ export const TUNING = {
   flight: { lateralVelocityTau: .07, verticalVelocityTau: .07, rollRate: 12, pitchRate: 10 },
   camera: { positionRate: 14, lookRate: 16, fovRate: 6 },
 };
+
+export const HAND_TARGET_FPS_LITE = 5;
+export const clampPoseFps = (fps: number) => Math.max(12, Math.min(15, fps));
+/** Hand altitude/turbo inference is throttled only in lite mode; normal mode keeps the pose rate. */
+export const handTargetFps = (lite: boolean, poseFps: number) => lite ? HAND_TARGET_FPS_LITE : clampPoseFps(poseFps);

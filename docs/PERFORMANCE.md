@@ -12,7 +12,7 @@
 ## Tracking
 
 - Shared camera: requests 640×480 ideal at 30 FPS max; inference canvas is 320×240, mirrored and letterboxed to preserve the full frame.
-- Pose Lite targets 12–15 FPS (configurable; default 15); GestureRecognizer hand inference targets ~5 FPS independently. Both still use the shared classic worker with per-model busy flags and separate ImageBitmaps; no unbounded frame queue.
+- Pose Lite targets 12–15 FPS (configurable; default 15). GestureRecognizer hand inference runs at the same rate as pose normally (for responsive hand altitude) and is throttled to ~5 FPS only in `?lite=1`. Both use the shared classic worker with per-model busy flags and separate ImageBitmaps; no unbounded frame queue.
 - Worker uses local `vision_bundle.js` and local SIMD/no-SIMD WASM. Main-thread fallback is throttled if workers/OffscreenCanvas are unavailable.
 - Delegate selection: `?delegate=cpu` forces CPU, `?delegate=gpu` forces a GPU attempt with CPU fallback, and default `auto` probes WebGL2 and rejects software renderers (SwiftShader/llvmpipe) in main thread and worker. The overlay/diagnostics report requested vs active delegate, fallback notes, and GL renderer/vendor string; a bare `GPU` label is not trusted alone.
 - No footage or landmarks are stored or uploaded. Stream and worker stop when camera is disabled or the race is exited.

@@ -13,7 +13,7 @@ XEROX SKYRUN is the existing lightweight Three.js 0.180.0 / TypeScript 5.9.3 / V
 - `src/gameplay/RaceCourse.ts`: sampled path, 10 ordered rings, separate finish, altitude reference and configurable speed/altitude constants.
 - `src/gameplay/Checkpoints.ts`, `RingGate.ts`: previous-to-current plane intersection, inside-radius test and exact-once scoring.
 - `src/gameplay/RaceState.ts`: monotonic timer, exact score formula and result.
-- `src/hand/PoseTracker.ts`: shared camera, 320×240 mirrored letterboxed inference input, Pose 12–15 FPS and GestureRecognizer ~5 FPS independent scheduling; classic worker and main-thread fallback; requested/active delegate tracking with GPU probe, CPU fallback and backend notes. `src/hand/Delegate.ts` holds the shared delegate policy.
+- `src/hand/PoseTracker.ts`: shared camera, mirrored letterboxed inference input (configurable resolution), Pose and GestureRecognizer scheduling from `Tuning.ts`; hand runs at the pose rate normally and ~5 FPS only in lite mode; classic worker and main-thread fallback; requested/active delegate tracking with GPU probe, CPU fallback and backend notes. `src/hand/Delegate.ts` holds the shared delegate policy.
 - `src/hand/Webcam.ts`: requests 640×480 ideal, 30 fps max capture.
 - `src/hand/Steering.ts`: shoulders 11/12 and hips 23/24, shoulder fallback, 7% dead zone, maximum 1, One Euro smoothing and calibration direction tests.
 - `src/hand/HandControl.ts`: one selected hand, stable wrist/MCP palm center, 5% dead zone, neutral altitude hold, One Euro smoothing, confidence and `Closed_Fist` hysteresis.
