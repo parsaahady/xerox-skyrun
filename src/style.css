@@ -95,6 +95,6 @@
 
 
 /* Toggleable diagnostics overlay (Backquote or F3). Measurement only; never intercepts input. */
-#app .debug-overlay{position:fixed;top:88px;left:14px;z-index:45;margin:0;padding:9px 12px;background:rgba(4,16,24,.9);border:1px solid rgba(128,248,222,.45);border-radius:5px;color:#d8fff5;font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;pointer-events:none;letter-spacing:0;max-width:calc(100vw - 28px);overflow:hidden}
+#app .debug-overlay{position:fixed;top:88px;left:14px;z-index:45;margin:0;padding:9px 12px;background:rgba(4,16,24,.9);border:1px solid rgba(128,248,222,.45);border-radius:5px;color:#d8fff5;font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;letter-spacing:0;max-width:min(760px,calc(100vw - 28px))}
 #app .debug-overlay.hidden{display:none}
 @media(max-width:760px){#app .debug-overlay{top:68px;left:8px;font-size:8px;max-width:calc(100vw - 16px)}}

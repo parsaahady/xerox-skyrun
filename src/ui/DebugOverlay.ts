@@ -8,6 +8,10 @@ export interface DebugStats {
   renderFps: number; loopFps: number; pixelRatio: number; phase: string; tracking: boolean; worker: boolean;
   lite: boolean; shadows: boolean; quality: string; renderCap: number;
   delegates: { pose: string; hand: string };
+  delegateMode: string;
+  requestedDelegates: { pose: string; hand: string };
+  backendNotes: { pose: string; hand: string };
+  gpuProbe: { available: boolean; vendor: string; renderer: string; software: boolean; scope: string };
   tuning: { bodySmoothing: number; handSmoothing: number };
   t90: {
     bodySmoothing: number; handSmoothing: number;
@@ -56,6 +60,9 @@ export class DebugOverlay {
     if (!this.visible) return;
     const f = (v: number, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '—';
     const ts = (v: number) => v > 0 ? v.toFixed(0) : '—';
+    const note = (v: string) => v || 'none';
+    const gpuName = s.gpuProbe.renderer || s.gpuProbe.vendor || 'unknown';
+    const softwareGl = s.gpuProbe.available && s.gpuProbe.software;
     this.element.textContent = [
       `DEBUG  t=${s.now.toFixed(0)} ms  phase=${s.phase}`,
       `CAMERA  ${f(s.cameraFps)} fps  video ${s.videoWidth}×${s.videoHeight}  infer ${s.inferWidth}×${s.inferHeight}  target pose ${s.targetFps} / hand ${s.handTargetFps} fps`,
@@ -66,7 +73,9 @@ export class DebugOverlay {
       `INPUT AGE  ${f(s.inputAge)} ms  source ${s.inputSource}`,
       `RENDER  ${f(s.renderFps)} fps  loop ${f(s.loopFps)} fps  pixelRatio ${f(s.pixelRatio, 2)}  cap ${s.lite ? s.renderCap : 'rAF'}`,
       `MODE  lite ${s.lite ? 'ON' : 'OFF'}  shadows ${s.shadows ? 'ON' : 'OFF'}  quality ${s.quality}  tracking ${s.tracking ? 'ON' : 'OFF'}  worker ${s.worker ? 'yes' : 'no'}`,
-      `DELEGATES  pose ${s.delegates.pose}  hand ${s.delegates.hand}`,
+      `DELEGATES  mode ${s.delegateMode}  requested pose ${s.requestedDelegates.pose} / hand ${s.requestedDelegates.hand}  active pose ${s.delegates.pose} / hand ${s.delegates.hand}${softwareGl ? '  [SOFTWARE GL]' : ''}`,
+      `GL PROBE  ${s.gpuProbe.scope}  available ${s.gpuProbe.available ? 'yes' : 'no'}  software ${s.gpuProbe.software ? 'yes' : 'no'}  renderer "${gpuName}"  vendor "${s.gpuProbe.vendor || 'unknown'}"`,
+      `BACKEND NOTES  pose ${note(s.backendNotes.pose)}  hand ${note(s.backendNotes.hand)}`,
       `SMOOTH 90%  body ${f(s.t90.bodySmoothing, 0)} ms  hand ${f(s.t90.handSmoothing, 0)} ms  (tau ${f(s.tuning.bodySmoothing, 3)} / ${f(s.tuning.handSmoothing, 3)} s)`,
       `PHYSICS 90%  lateral vel ${f(s.t90.lateralVelocity, 0)} ms  vertical vel ${f(s.t90.verticalVelocity, 0)} ms`,
       `CASCADE 90%  body→lateral vel ${f(s.t90.steeringToLateralVelocity, 0)} ms  hand→vertical vel ${f(s.t90.handToVerticalVelocity, 0)} ms`,
