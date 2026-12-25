@@ -13,7 +13,7 @@ import { PlayerLock } from '../hand/PlayerLock';
 import { SteeringController } from '../hand/Steering';
 import type { HandData, HandLabel, PosePoint, ControlOutput } from '../hand/TrackingTypes';
 import { Checkpoints } from '../gameplay/Checkpoints';
-import { RaceTimer, calculateScore } from '../gameplay/RaceState';
+import { RaceTimer, ScoreTracker, isNewPersonalBest } from '../gameplay/RaceState';
 import type { RaceResult } from '../gameplay/RaceState';
 import { Menu } from '../ui/Menu';
 import { HUD } from '../ui/HUD';
@@ -31,7 +31,7 @@ import { clamp } from './math';
 export type Phase = 'menu' | 'calibration' | 'countdown' | 'race' | 'finished';
 const emptyControl = (): ControlOutput => ({ steering: 0, verticalInput: 0, turbo: false, trackingValid: false });
 const LITE_RENDER_INTERVAL = 1000 / 30;
-const COUNTDOWN_STEP_MS = 500; // Snappy 1.5s 3-2-1 countdown instead of 3.0s wait
+const COUNTDOWN_STEP_MS = 500;
 const rate = (times: number[], span = 1000) => {
   while (times.length > 1 && times[times.length - 1] - times[0] > span) times.shift();
   return times.length > 1 ? (times.length - 1) * 1000 / (times[times.length - 1] - times[0]) : 0;
@@ -44,6 +44,7 @@ export class Game {
   readonly flight: FlightController;
   readonly camera: DroneCamera;
   readonly checkpoints: Checkpoints;
+  readonly scoring = new ScoreTracker();
   readonly menu: Menu;
   readonly hud: HUD;
   readonly settings: Settings;
@@ -176,16 +177,21 @@ export class Game {
     const quality = this.lite ? 'low' : data.quality;
     if (quality !== this.renderer.quality) this.setQuality(quality);
     else { this.renderer.setQuality(quality); this.scene.lighting.setQuality(quality); }
+    this.scene.setTheme(data.theme);
     this.audio.setVolume(data.volume);
     this.audio.setSound(data.sound);
     this.preview.setVisible(data.preview);
     this.steering.sensitivity = data.bodySensitivity;
+    this.steering.verticalSensitivity = data.handSensitivity;
     this.steering.smoothing = data.bodySmoothing;
+    this.steering.verticalSmoothing = data.handSmoothing;
     this.steering.invert = data.invertSteering;
     this.steering.hand.sensitivity = data.handSensitivity;
     this.steering.hand.smoothing = data.handSmoothing;
     this.flight.settings.forwardSpeed = data.normalSpeed;
     this.flight.settings.turboSpeed = data.turboSpeed;
+    this.flight.settings.unlimitedBoost = data.unlimitedBoost;
+    this.checkpoints.flowMode = data.arcadeFlow;
     if (previous && previous.deviceId !== data.deviceId && this.webcam.stream) void this.toggleCamera(true);
   }
 
@@ -206,6 +212,7 @@ export class Game {
     this.keys.clear();
     this.flight.reset();
     this.checkpoints.reset();
+    this.scoring.reset();
     this.timer.reset();
     this.steering.reset();
     this.steering.beginCalibration();
@@ -262,10 +269,8 @@ export class Game {
   private renderCalibration() {
     const loading = this.cameraLoading || (!this.trackingEnabled && !!this.webcam.stream);
     const bodyReady = this.steering.bodyProgress >= 1;
-    const handReady = !!this.steering.hand.neutral;
     const handChoice = this.steering.hand.preference;
-    const tentative = this.steering.hand.selected ?? this.steering.hand.tentative ?? 'auto';
-    const key = `${loading ? this.cameraLoadStage : 'live'}:${this.steering.bodyValid}:${bodyReady}:${this.steering.hand.valid}:${handReady}:${tentative}:${handChoice}`;
+    const key = `${loading ? this.cameraLoadStage : 'live'}:${this.steering.bodyValid}:${bodyReady}:${Math.round(this.steering.bodyProgress * 10)}:${handChoice}`;
 
     const bar = this.root.querySelector<HTMLElement>('#calibration-progress-bar')!;
     const fill = this.root.querySelector<HTMLElement>('#calibration-progress')!;
@@ -284,35 +289,30 @@ export class Game {
         label.textContent = this.cameraLoadStage === 'models' ? 'PREPARING AI / PARALLEL' : 'CONNECTING CAMERA';
         title.textContent = this.cameraLoadStage === 'models' ? 'در حال آماده‌سازی هوش مصنوعی...' : 'در حال اتصال به دوربین...';
         subtitle.textContent = this.cameraLoadStage === 'models'
-          ? 'Loading local Pose + Hand workers in parallel (first run takes a moment).'
+          ? 'Loading local Pose + Hand workers in parallel…'
           : 'Waiting for webcam permission. You can also play with the keyboard.';
-        bodyPill.textContent = 'BODY: LOADING';
-        handPill.textContent = 'HAND: LOADING';
+        bodyPill.textContent = 'SHOULDERS: LOADING';
+        handPill.textContent = 'BOOST: LOADING';
         bodyPill.className = '';
         handPill.className = '';
         bodyOnlyBtn.hidden = true;
       } else {
-        label.textContent = 'QUICK LOCK · 0.5S';
+        label.textContent = 'QUICK BODY LOCK · 0.5S';
         if (!this.steering.bodyValid) {
-          title.textContent = 'رو به دوربین بایست.';
-          subtitle.textContent = 'Step into frame so both shoulders are visible in the preview.';
-        } else if (!this.steering.hand.valid) {
-          title.textContent = 'یک دستت رو بالا بیار.';
-          subtitle.textContent = 'Raise either hand comfortably (or start body-only below).';
+          title.textContent = 'راحت رو به دوربین بایست.';
+          subtitle.textContent = 'Step into frame so both shoulders are clearly visible.';
         } else {
-          title.textContent = 'عالیه! یک لحظه ثابت بمون...';
-          subtitle.textContent = `Locking body & ${String(tentative).toUpperCase()} hand neutral…`;
+          title.textContent = 'عالیه! نیم ثانیه ثابت بمون...';
+          subtitle.textContent = 'Locking shoulder lean center & neutral height. Close either fist anytime for Boost!';
         }
 
-        bodyPill.textContent = bodyReady ? '✓ BODY LOCKED' : this.steering.bodyValid ? `BODY ${Math.round(this.steering.bodyProgress * 100)}%` : 'BODY: WAITING';
+        bodyPill.textContent = bodyReady ? '✓ BODY + HEIGHT LOCKED' : this.steering.bodyValid ? `LOCKING ${Math.round(this.steering.bodyProgress * 100)}%` : 'SHOULDERS: WAITING';
         bodyPill.classList.toggle('passed', bodyReady);
         bodyPill.classList.toggle('current', this.steering.bodyValid && !bodyReady);
 
-        handPill.textContent = handReady ? `✓ ${String(tentative).toUpperCase()} HAND` : this.steering.hand.valid ? `HAND ${Math.round(this.steering.hand.progress * 100)}%` : 'HAND: RAISE ONE';
-        handPill.classList.toggle('passed', handReady);
-        handPill.classList.toggle('current', this.steering.hand.valid && !handReady);
-
-        bodyOnlyBtn.hidden = !(this.steering.bodyValid && !this.steering.hand.valid);
+        handPill.textContent = handChoice === 'auto' ? 'BOOST: ANY FIST' : `BOOST: ${handChoice.toUpperCase()} FIST`;
+        handPill.classList.add('passed');
+        bodyOnlyBtn.hidden = true;
       }
 
       this.root.querySelectorAll<HTMLElement>('[data-hand-choice]').forEach(el =>
@@ -359,7 +359,7 @@ export class Game {
     else this.timer.start();
     this.resumeAfterCalibration = false;
     this.audio.countdown(true);
-    this.hud.update(this.flight, this.checkpoints, this.camera.camera, 0, this.control.steering);
+    this.hud.update(this.flight, this.checkpoints, this.camera.camera, 0, this.control.steering, this.scoring);
   }
 
   private async toggleCamera(force = false) {
@@ -491,10 +491,12 @@ export class Game {
     this.timer.reset();
     this.flight.reset();
     this.checkpoints.reset();
+    this.scoring.reset();
     this.steering.reset();
     this.closeModal();
     this.menu.setPlaying(false);
     this.root.dataset.state = 'menu';
+    this.root.classList.remove('turbo-active', 'overdrive-active');
     this.root.querySelector<HTMLElement>('#calibration')!.hidden = true;
     this.root.querySelector<HTMLElement>('#recovery')!.hidden = true;
     this.root.querySelector<HTMLElement>('#race-message')!.classList.remove('visible');
@@ -509,14 +511,17 @@ export class Game {
     this.flight.verticalVelocity = 0;
     this.flight.speed = 0;
     this.flight.turbo = false;
+    this.flight.overdrive = false;
     this.steering.hand.clearTurbo();
     this.phase = 'finished';
     this.playing = false;
     this.paused = false;
-    this.result = calculateScore(this.checkpoints.index, this.timer.elapsed);
+    const finalized = this.scoring.finalize(this.timer.elapsed, this.flight.peakSpeed);
+    finalized.isPersonalBest = isNewPersonalBest(finalized.finalScore);
+    this.result = finalized;
     this.root.dataset.state = 'finished';
     this.audio.finish();
-    this.menu.raceMessage('FINISH!', 1700);
+    this.menu.raceMessage('FINISH!', 1700, true);
     results(this.root, this.result, () => this.start(), () => this.mainMenu());
   }
 
@@ -537,6 +542,13 @@ export class Game {
     if (this.phase === 'calibration' && (e.code === 'Space' || e.code === 'Enter') && this.steering.bodyValid) {
       e.preventDefault();
       if (this.steering.completeBodyOnly()) this.beginCountdown();
+      return;
+    }
+    if (e.code === 'KeyC' && (this.phase === 'race' || this.phase === 'countdown')) {
+      e.preventDefault();
+      const mode = this.camera.toggleMode();
+      this.drone.group.visible = mode !== 'fpv';
+      this.menu.toast(mode === 'fpv' ? 'FPV COCKPIT VIEW (Press C for Chase)' : 'CHASE CAMERA VIEW');
       return;
     }
     if (this.phase !== 'race' || this.paused || this.modalKind) return;
@@ -629,20 +641,12 @@ export class Game {
     this.lastPose = points;
     this.lastHands = hands;
 
-    // Handle exhibition new-player takeover safely: NEVER wipe an active race!
     if (this.pendingTakeover) {
       this.pendingTakeover = false;
-      if (this.phase === 'menu') {
-        this.menu.toast('NEW PLAYER READY');
-      } else if (this.phase === 'finished') {
-        this.start();
-        this.menu.toast('NEW PLAYER · QUICK CALIBRATING');
-      } else if (this.phase === 'calibration') {
-        this.steering.beginCalibration();
-        this.menu.toast('NEW PLAYER DETECTED');
-      } else if (this.phase === 'race') {
-        this.menu.toast('PLAYER RE-LOCKED');
-      }
+      if (this.phase === 'menu') this.menu.toast('NEW PLAYER READY');
+      else if (this.phase === 'finished') { this.start(); this.menu.toast('NEW PLAYER · QUICK CALIBRATING'); }
+      else if (this.phase === 'calibration') { this.steering.beginCalibration(); this.menu.toast('NEW PLAYER DETECTED'); }
+      else if (this.phase === 'race') this.menu.toast('PLAYER RE-LOCKED');
     }
 
     if (this.phase === 'calibration') {
@@ -688,30 +692,25 @@ export class Game {
       }
     }
 
-    // Draw lightweight dirty-checked preview overlay with live calibration & neutral guides.
     const calProg = Math.round(this.steering.bodyProgress * 20);
-    const handProg = Math.round(this.steering.hand.progress * 20);
     this.preview.draw(points, hands, this.steering.hand.selected, {
       calibrating: this.phase === 'calibration',
       countdown: this.phase === 'countdown',
       neutralX: this.steering.neutral?.x ?? null,
-      neutralY: this.steering.hand.neutral?.y ?? null,
+      neutralY: this.steering.neutral?.y ?? null,
       bodyX: this.steering.currentBody?.x ?? null,
       bodyY: this.steering.currentBody?.y ?? null,
-      handX: this.steering.hand.currentPalm?.x ?? null,
-      handY: this.steering.hand.currentPalm?.y ?? null,
       bodyProgress: this.steering.bodyProgress,
-      handProgress: this.steering.hand.progress,
       turbo: this.control.turbo || this.flight.turbo,
       tentativeHand: this.steering.hand.tentative,
-      signature: `${this.poseSampleTick}:${this.handSampleTick}:${this.phase}:${calProg}:${handProg}:${this.steering.hand.selected ?? ''}:${this.control.turbo ? 1 : 0}`,
+      signature: `${this.poseSampleTick}:${this.handSampleTick}:${this.phase}:${calProg}:${this.steering.hand.selected ?? ''}:${this.control.turbo ? 1 : 0}`,
     });
 
     const active = this.phase === 'race' && !this.paused;
     this.wasRecovering = this.flight.recovering;
     this.flight.update(dt, this.control, active);
 
-    if (active && this.flight.turbo && !this.wasTurbo) this.audio.turboBoost();
+    if (active && this.flight.turbo && !this.wasTurbo) this.audio.turboBoost(false);
     this.wasTurbo = active && this.flight.turbo;
 
     if (this.wasRecovering && !this.flight.recovering) {
@@ -720,43 +719,65 @@ export class Game {
     }
     if (this.flight.collision && !this.wasRecovering) {
       this.recoveryReason = this.flight.collision;
+      this.scoring.recordRecovery();
       this.audio.miss();
-      this.menu.raceMessage('SAFE RECOVERY · RINGS PRESERVED', 1400);
+      this.menu.raceMessage('SAFE RECOVERY · COMBO RESET', 1400);
     }
     this.root.querySelector<HTMLElement>('#recovery')!.hidden = !this.flight.recovering;
 
-    this.drone.group.visible = true;
+    this.drone.group.visible = this.camera.mode !== 'fpv' || this.phase === 'menu';
     this.drone.group.position.copy(this.flight.position);
     this.drone.group.rotation.set(this.flight.pitch, this.flight.yaw, this.flight.roll);
     if (this.phase === 'menu') this.drone.group.position.y += Math.sin(now * .0015) * .12;
-    this.drone.update(dt, this.flight.turbo ? 1 : 0, active && !this.flight.recovering);
+    this.drone.update(dt, this.flight.boostLevel, active && !this.flight.recovering);
     this.camera.update(dt, this.flight, this.phase === 'menu');
     this.scene.update(dt, this.camera.camera.position);
 
     const event = this.checkpoints.update(dt, this.flight.position, active && !this.flight.recovering);
     if (event === 'ring') {
-      this.audio.chime(this.checkpoints.index - 1);
-      this.menu.raceMessage(`+100 · RING ${this.checkpoints.index}`, 1000);
-      this.flight.checkpoint(this.checkpoints.index - 1);
-    }
-    if (event === 'miss') {
+      const detail = this.checkpoints.lastDetail;
+      const grade = detail.grade ?? 'GOOD';
+      const isGold = !!detail.isGold;
+      const isBoosted = this.flight.turbo || this.flight.overdrive;
+      const scored = this.scoring.recordRing(grade, isGold, isBoosted, detail.accuracy ?? .5);
+      const triggerOverdrive = isGold || this.flight.turbo;
+      this.flight.addBoostEnergy(scored.boostRefill, triggerOverdrive);
+      this.flight.checkpoint(detail.gateIndex ?? Math.max(0, this.checkpoints.index - 1));
+      this.audio.chime(detail.gateIndex ?? 0, grade === 'PERFECT', isGold);
+      if (triggerOverdrive) this.audio.turboBoost(true);
+      if (isGold || grade === 'PERFECT') this.menu.flashPrecision(isGold || grade === 'PERFECT');
+
+      const tag = isGold ? `★ GOLD ${grade}!` : grade === 'PERFECT' ? 'PERFECT!' : grade === 'GREAT' ? 'GREAT!' : 'RING';
+      const comboText = scored.streak >= 2 ? ` · ×${scored.multiplier}` : '';
+      const boostText = triggerOverdrive ? ' · OVERDRIVE!' : '';
+      this.menu.raceMessage(`${tag} +${scored.total}${comboText}${boostText}`, 1250, isGold || grade === 'PERFECT');
+    } else if (event === 'orb') {
+      const orb = this.scoring.recordOrb();
+      this.flight.addBoostEnergy(orb.boostRefill, false);
+      this.audio.orb();
+      this.menu.raceMessage(`+${orb.points} ORB · +BOOST`, 900, true);
+    } else if (event === 'miss') {
+      this.scoring.recordMiss();
       this.audio.miss();
-      this.menu.raceMessage('RING MISSED · TRY AGAIN', 1400);
-      this.flight.recover();
-    }
-    if (event === 'early-finish') {
+      if (this.checkpoints.flowMode) {
+        this.menu.raceMessage('RING MISSED · COMBO RESET', 1200);
+      } else {
+        this.menu.raceMessage('RING MISSED · TRY AGAIN', 1400);
+        this.flight.recover();
+      }
+    } else if (event === 'early-finish') {
       this.audio.miss();
       this.menu.raceMessage('COLLECT ALL RINGS FIRST!', 2000);
       this.flight.recover();
-    }
-    if (event === 'finish-outside') {
+    } else if (event === 'finish-outside') {
       this.audio.miss();
       this.menu.raceMessage('FINISH MISSED · TRY AGAIN', 1400);
       this.flight.recover();
+    } else if (event === 'finish') {
+      this.finishRace();
     }
-    if (event === 'finish') this.finishRace();
 
-    this.audio.update(this.flight.speed, active && !this.flight.recovering, this.flight.turbo);
+    this.audio.update(this.flight.speed, active && !this.flight.recovering, this.flight.boostLevel);
     this.shadowTime += dt;
     if (this.shadowTime > .35) {
       this.shadowTime = 0;
@@ -775,7 +796,7 @@ export class Game {
     if (this.hudTime > .05) {
       this.hudTime = 0;
       if (this.phase === 'race' || this.phase === 'finished') {
-        this.hud.update(this.flight, this.checkpoints, this.camera.camera, this.timer.elapsed, this.control.steering);
+        this.hud.update(this.flight, this.checkpoints, this.camera.camera, this.timer.elapsed, this.control.steering, this.scoring);
       }
       this.hud.tracking(this.steering, this.flight, this.trackingEnabled);
       if (this.trackingEnabled && now - this.lastFps > 1000) {
@@ -838,17 +859,17 @@ export class Game {
       poseFps: this.tracker.poseFps, handFps: this.tracker.handFps, poseTargetFps: this.settings.data.trackingFps, handTargetFps: handTargetFps(this.lite, this.settings.data.trackingFps),
       cameraRequested: [this.launch.capture.width, this.launch.capture.height, CAMERA_FPS], videoSize: [this.webcam.video.videoWidth, this.webcam.video.videoHeight],
       inferenceInput: [this.launch.infer.width, this.launch.infer.height], resolutionMode: this.lite ? 'lite' : 'normal',
-      cameraFps: this.webcam.cameraFps, renderFps: this.renderFps, loopFps: this.loopFps, lite: this.lite, shadows: this.renderer.renderer.shadowMap.enabled, quality: this.renderer.quality,
+      cameraFps: this.webcam.cameraFps, renderFps: this.renderFps, loopFps: this.loopFps, lite: this.lite, shadows: this.renderer.renderer.shadowMap.enabled, quality: this.renderer.quality, theme: this.scene.lighting.theme,
       poseAge: this.tracker.poseCapturedAt ? performance.now() - this.tracker.poseCapturedAt : 0,
       handAge: this.tracker.handCapturedAt ? performance.now() - this.tracker.handCapturedAt : 0,
       delegates: this.tracker.delegates, delegateMode: this.launch.delegate, requestedDelegates: this.tracker.requestedDelegates, backendNotes: this.tracker.backendNotes,
       gpuProbe: this.tracker.workerMode ? this.tracker.gpu.worker : this.tracker.gpu.main, mainGpuProbe: this.tracker.gpu.main, gpuScope: this.tracker.workerMode ? 'worker' : 'main-thread',
       playerLock: { state: this.playerLock.state, detected: this.playerLock.detected, shoulderWidth: this.playerLock.profile?.shoulderWidth ?? 0, takeovers: this.playerLock.takeovers },
       maxPoses: this.tracker.numPoses, pose: this.lastPose, hands: this.lastHands,
-      steering: this.steering.value, verticalInput: this.control.verticalInput, turbo: this.flight.turbo, trackingValid: this.control.trackingValid,
-      bodyValid: this.steering.bodyValid, handValid: this.steering.hand.valid, handConfidence: this.steering.hand.confidence,
-      selectedHand: this.steering.hand.selected, gesture: this.steering.hand.gesture, altitude: this.flight.altitude, speed: this.flight.speed,
-      position: this.flight.position.toArray(), distance: this.flight.distance, rings: this.checkpoints.index, score: this.checkpoints.score,
+      steering: this.steering.value, verticalInput: this.control.verticalInput, turbo: this.flight.turbo, overdrive: this.flight.overdrive, boostEnergy: this.flight.boostEnergy, boostLevel: this.flight.boostLevel,
+      trackingValid: this.control.trackingValid, bodyValid: this.steering.bodyValid, handValid: this.steering.hand.valid, handConfidence: this.steering.hand.confidence,
+      selectedHand: this.steering.hand.selected, gesture: this.steering.hand.gesture, altitude: this.flight.altitude, speed: this.flight.speed, peakSpeed: this.flight.peakSpeed,
+      position: this.flight.position.toArray(), distance: this.flight.distance, rings: this.scoring.rings, score: this.scoring.score, streak: this.scoring.streak, multiplier: this.scoring.multiplier, orbs: this.scoring.orbs,
       timer: this.timer.elapsed, recovery: this.recoveryReason, fps: this.renderer.renderer.info.render.calls,
       pixelRatio: this.renderer.renderer.getPixelRatio(), canvas: [this.renderer.canvas.width, this.renderer.canvas.height], debug: this.debug.visible,
     };

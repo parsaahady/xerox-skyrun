@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightAt, riverX, riverWidth } from './Terrain';
+import { getTextures } from './Textures';
 import { clamp, fbm, random } from '../game/math';
 
 interface Tree { x: number; z: number; scale: number; rotation: number; color: THREE.Color; type: number; }
@@ -48,8 +49,9 @@ export class Vegetation {
       trees.push({ x,z,scale,rotation:rand()*Math.PI*2,color:color.set(palette[Math.floor(rand()*palette.length)]).clone(),type });
     }
     const geometries = lite ? [pineGeometry(11,2), pineGeometry(29,2), broadGeometry()] : [pineGeometry(11,4), pineGeometry(29,3), broadGeometry()];
-    const trunkGeometry = new THREE.CylinderGeometry(.11,.18,1.5,lite ? 3 : 5);
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#61513c', roughness: 1 });
+    const tex = getTextures();
+    const trunkGeometry = new THREE.CylinderGeometry(.11, .18, 1.5, lite ? 3 : 5);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#8a735b', map: tex.barkAlbedo, roughness: .95 });
     const materials = geometries.map(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: false }));
     const dummy = new THREE.Object3D();
     for (let cx = -1; cx <= 1; cx += 2) for (let cz = -1; cz <= 1; cz += 2) {
@@ -89,7 +91,9 @@ export class Vegetation {
     this.addRocks(rand, lite); this.addBushes(rand, lite);
   }
   private addRocks(rand: () => number, lite: boolean) {
-    const raw = new THREE.IcosahedronGeometry(1,lite ? 0 : 1);raw.deleteAttribute('normal');raw.deleteAttribute('uv');const geo=mergeVertices(raw);geo.computeVertexNormals();raw.dispose();const mat = new THREE.MeshStandardMaterial({color:'#84908a',roughness:1,flatShading:false});
+    const tex = getTextures();
+    const raw = new THREE.IcosahedronGeometry(1, lite ? 0 : 1); raw.deleteAttribute('normal'); const geo = mergeVertices(raw); geo.computeVertexNormals(); raw.dispose();
+    const mat = new THREE.MeshStandardMaterial({ color: '#a5b0aa', map: tex.rockAlbedo, bumpMap: lite ? undefined : tex.rockBump, bumpScale: .14, roughness: .92, flatShading: false });
     const rockCount = lite ? 24 : 90;
     const rocks = new THREE.InstancedMesh(geo,mat,rockCount); rocks.castShadow = false; rocks.receiveShadow = !lite;
     const o = new THREE.Object3D();

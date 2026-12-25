@@ -10,10 +10,7 @@ export interface PreviewGuide {
   neutralY?: number | null;
   bodyX?: number | null;
   bodyY?: number | null;
-  handX?: number | null;
-  handY?: number | null;
   bodyProgress?: number;
-  handProgress?: number;
   turbo?: boolean;
   tentativeHand?: HandLabel | null;
   signature?: string;
@@ -39,7 +36,7 @@ export class CameraPreview {
     this.lastSignature = '';
   }
 
-  /** Fast batched overlay draw (zero shadowBlur!) with dirty-check & hidden skip. */
+  /** Fast batched overlay draw (zero shadowBlur!) showing body center, shoulder height line, and fist boost ring. */
   draw(points: PosePoint[], hands: HandData[] = [], selected: HandLabel | null = null, guide?: PreviewGuide) {
     if (!this.visible) return;
     if (guide?.signature && guide.signature === this.lastSignature) return;
@@ -50,7 +47,7 @@ export class CameraPreview {
     c.lineCap = 'round';
     c.lineJoin = 'round';
 
-    // 1. Calibration guide frame or live neutral reference lines
+    // 1. Calibration box or live body neutral crosshairs (X = steer neutral, Y = shoulder altitude neutral!)
     if (guide?.calibrating) {
       c.save();
       c.strokeStyle = 'rgba(128,248,222,0.35)';
@@ -61,17 +58,16 @@ export class CameraPreview {
       c.lineTo(W * .5, H - 24);
       c.stroke();
       c.setLineDash([]);
-      // Center target zone bracket
-      c.strokeStyle = guide.bodyX != null ? 'rgba(128,248,222,0.8)' : 'rgba(160,210,215,0.35)';
+      c.strokeStyle = guide.bodyX != null ? 'rgba(128,248,222,0.85)' : 'rgba(160,210,215,0.35)';
       c.lineWidth = 2.5;
-      c.strokeRect(W * .27, H * .14, W * .46, H * .72);
+      c.strokeRect(W * .26, H * .14, W * .48, H * .72);
       c.restore();
     } else {
       c.save();
       c.setLineDash([6, 6]);
       if (guide?.neutralX != null) {
         const nx = guide.neutralX * W;
-        c.strokeStyle = 'rgba(128,248,222,0.32)';
+        c.strokeStyle = 'rgba(128,248,222,0.38)';
         c.lineWidth = 1.5;
         c.beginPath();
         c.moveTo(nx, 16);
@@ -80,17 +76,17 @@ export class CameraPreview {
       }
       if (guide?.neutralY != null) {
         const ny = guide.neutralY * H;
-        c.strokeStyle = 'rgba(255,224,132,0.35)';
-        c.lineWidth = 1.5;
+        c.strokeStyle = 'rgba(255,224,132,0.45)';
+        c.lineWidth = 1.8;
         c.beginPath();
-        c.moveTo(16, ny);
-        c.lineTo(W - 16, ny);
+        c.moveTo(20, ny);
+        c.lineTo(W - 20, ny);
         c.stroke();
       }
       c.restore();
     }
 
-    // 2. Body skeleton (batched in a single path!)
+    // 2. Body skeleton (shoulders emphasized in brighter cyan for lean & height feedback!)
     if (points.length >= 25) {
       c.strokeStyle = '#80f8de';
       c.lineWidth = 3;
@@ -103,43 +99,53 @@ export class CameraPreview {
       }
       c.stroke();
 
+      // Highlight shoulder line prominently so tilt/rise/dip is super clear
+      const ls = points[11], rs = points[12];
+      if (ls && rs && (ls.visibility ?? 1) >= .25 && (rs.visibility ?? 1) >= .25) {
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(ls.x * W, ls.y * H);
+        c.lineTo(rs.x * W, rs.y * H);
+        c.stroke();
+      }
+
       c.fillStyle = '#effff9';
       c.beginPath();
       for (const i of [11, 12, 23, 24]) {
         const p = points[i];
         if (p && (p.visibility ?? 1) >= .25) {
-          c.moveTo(p.x * W + 5, p.y * H);
-          c.arc(p.x * W, p.y * H, 5, 0, Math.PI * 2);
+          c.moveTo(p.x * W + 5.5, p.y * H);
+          c.arc(p.x * W, p.y * H, i === 11 || i === 12 ? 6 : 4.5, 0, Math.PI * 2);
         }
       }
       c.fill();
     }
 
-    // Body center & calibration progress ring
+    // Body shoulder midpoint + calibration ring
     if (guide?.bodyX != null && guide?.bodyY != null) {
       const bx = guide.bodyX * W, by = guide.bodyY * H;
-      c.strokeStyle = '#80f8de';
-      c.lineWidth = 3;
+      c.strokeStyle = '#ffe083';
+      c.lineWidth = 2.8;
       c.beginPath();
-      c.arc(bx, by, 12, 0, Math.PI * 2);
+      c.arc(bx, by, 10, 0, Math.PI * 2);
       c.stroke();
       if (guide.calibrating && (guide.bodyProgress ?? 0) > 0) {
-        c.strokeStyle = '#ffffff';
-        c.lineWidth = 4;
+        c.strokeStyle = '#80f8de';
+        c.lineWidth = 4.5;
         c.beginPath();
-        c.arc(bx, by, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (guide.bodyProgress ?? 0));
+        c.arc(bx, by, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (guide.bodyProgress ?? 0));
         c.stroke();
       }
     }
 
-    // 3. Hands (batched per hand!)
-    const activeLabel = selected ?? guide?.tentativeHand ?? null;
+    // 3. Hands (speed/boost indicator: gold ring whenever Closed_Fist activates boost!)
     for (const hand of hands) {
-      const active = (!activeLabel || hand.handedness === activeLabel) && hand.confidence >= .45;
-      const isFist = active && (guide?.turbo || (hand.gesture === 'Closed_Fist' && hand.gestureConfidence >= .58));
-      c.globalAlpha = active ? 1 : .32;
+      const active = (!selected || hand.handedness === selected) && hand.confidence >= .45;
+      const isFist = active && (guide?.turbo || (hand.gesture === 'Closed_Fist' && hand.gestureConfidence >= .55));
+      c.globalAlpha = active ? 1 : .3;
       c.strokeStyle = isFist ? '#ffe083' : '#80f8de';
-      c.lineWidth = active ? 2.6 : 1.5;
+      c.lineWidth = isFist ? 2.8 : 2;
       c.beginPath();
       for (const [a, b] of handConnections) {
         const p = hand.landmarks[a], q = hand.landmarks[b];
@@ -154,28 +160,19 @@ export class CameraPreview {
       for (let i = 0; i < hand.landmarks.length; i++) {
         const p = hand.landmarks[i];
         if (!p) continue;
-        const r = i === 0 || i === 9 ? 4.2 : 2.3;
+        const r = i === 0 || i === 9 ? 4 : 2.2;
         c.moveTo(p.x * W + r, p.y * H);
         c.arc(p.x * W, p.y * H, r, 0, Math.PI * 2);
       }
       c.fill();
 
-      // Highlight selected/turbo palm
-      if (active && hand.landmarks[9]) {
+      if (isFist && hand.landmarks[9]) {
         const px = hand.landmarks[9].x * W, py = hand.landmarks[9].y * H;
-        if (isFist) {
-          c.strokeStyle = '#ffe083';
-          c.lineWidth = 3;
-          c.beginPath();
-          c.arc(px, py, 24, 0, Math.PI * 2);
-          c.stroke();
-        } else if (guide?.calibrating && (guide.handProgress ?? 0) > 0) {
-          c.strokeStyle = '#ffe083';
-          c.lineWidth = 3.5;
-          c.beginPath();
-          c.arc(px, py, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (guide.handProgress ?? 0));
-          c.stroke();
-        }
+        c.strokeStyle = '#ffe083';
+        c.lineWidth = 3.5;
+        c.beginPath();
+        c.arc(px, py, 26, 0, Math.PI * 2);
+        c.stroke();
       }
     }
     c.globalAlpha = 1;

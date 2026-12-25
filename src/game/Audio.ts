@@ -48,14 +48,14 @@ export class FlightAudio {
     }
   }
 
-  update(speed: number, active: boolean, turbo = false) {
+  update(speed: number, active: boolean, boostLevel = 0) {
     if (!this.context || !this.oscillator || !this.subOsc || !this.gain || !this.filter) return;
     const t = this.context.currentTime;
-    const baseFreq = 92 + speed * 4.5 + (turbo ? 24 : 0);
-    this.oscillator.frequency.setTargetAtTime(baseFreq, t, .1);
-    this.subOsc.frequency.setTargetAtTime(baseFreq * .5, t, .1);
-    this.filter.frequency.setTargetAtTime(turbo ? 620 : 280 + speed * 14, t, .12);
-    this.gain.gain.setTargetAtTime(active ? .022 + speed * .0014 + (turbo ? .012 : 0) : 0, t, .15);
+    const baseFreq = 90 + speed * 4.8 + boostLevel * 28;
+    this.oscillator.frequency.setTargetAtTime(baseFreq, t, .09);
+    this.subOsc.frequency.setTargetAtTime(baseFreq * .5, t, .09);
+    this.filter.frequency.setTargetAtTime(280 + speed * 16 + boostLevel * 380, t, .1);
+    this.gain.gain.setTargetAtTime(active ? .022 + speed * .0013 + boostLevel * .011 : 0, t, .14);
   }
 
   setVolume(v: number) {
@@ -89,34 +89,47 @@ export class FlightAudio {
     }
   }
 
-  chime(ringIndex = 0) {
+  chime(ringIndex = 0, perfect = false, gold = false) {
     if (!this.context || !this.master) return;
     const t = this.context.currentTime;
     const root = RING_NOTES[Math.max(0, Math.min(RING_NOTES.length - 1, ringIndex))];
-    const chord = [root, root * 1.25];
+    const chord = gold ? [root, root * 1.25, root * 1.5, root * 2] : perfect ? [root, root * 1.25, root * 1.5] : [root, root * 1.25];
     for (let i = 0; i < chord.length; i++) {
       const o = this.context.createOscillator(), g = this.context.createGain();
-      o.type = i === 0 ? 'sine' : 'triangle';
-      const start = t + i * .065;
+      o.type = i % 2 === 0 ? 'sine' : 'triangle';
+      const start = t + i * .052;
       o.frequency.setValueAtTime(chord[i], start);
-      g.gain.setValueAtTime(.085, start);
-      g.gain.exponentialRampToValueAtTime(.001, start + .42);
+      g.gain.setValueAtTime(gold ? .095 : .085, start);
+      g.gain.exponentialRampToValueAtTime(.001, start + (gold ? .5 : .42));
       o.connect(g); g.connect(this.master);
-      o.start(start); o.stop(start + .45);
+      o.start(start); o.stop(start + .52);
     }
   }
 
-  turboBoost() {
+  orb() {
+    if (!this.context || !this.master) return;
+    const t = this.context.currentTime;
+    const o = this.context.createOscillator(), g = this.context.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(880, t);
+    o.frequency.exponentialRampToValueAtTime(1320, t + .12);
+    g.gain.setValueAtTime(.065, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + .18);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + .2);
+  }
+
+  turboBoost(overdrive = false) {
     if (!this.context || !this.master) return;
     const t = this.context.currentTime;
     const o = this.context.createOscillator(), g = this.context.createGain();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(190, t);
-    o.frequency.exponentialRampToValueAtTime(520, t + .22);
-    g.gain.setValueAtTime(.06, t);
-    g.gain.exponentialRampToValueAtTime(.001, t + .28);
+    o.frequency.setValueAtTime(overdrive ? 260 : 190, t);
+    o.frequency.exponentialRampToValueAtTime(overdrive ? 760 : 520, t + .24);
+    g.gain.setValueAtTime(overdrive ? .085 : .06, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + .32);
     o.connect(g); g.connect(this.master);
-    o.start(t); o.stop(t + .3);
+    o.start(t); o.stop(t + .34);
   }
 
   miss() {
@@ -135,11 +148,11 @@ export class FlightAudio {
   finish() {
     if (!this.context || !this.master) return;
     const t = this.context.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
     for (let i = 0; i < notes.length; i++) {
       const o = this.context.createOscillator(), g = this.context.createGain();
       o.type = 'triangle';
-      const start = t + i * .085;
+      const start = t + i * .08;
       o.frequency.setValueAtTime(notes[i], start);
       g.gain.setValueAtTime(.095, start);
       g.gain.exponentialRampToValueAtTime(.001, start + .55);

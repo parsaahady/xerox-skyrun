@@ -15,6 +15,7 @@ export interface FlightSettings {
   maxAltitude: number;
   climbSpeed: number;
   descentSpeed: number;
+  unlimitedBoost: boolean;
 }
 
 export const defaultFlightSettings: FlightSettings = {
@@ -27,6 +28,7 @@ export const defaultFlightSettings: FlightSettings = {
   maxAltitude: MAX_ALTITUDE,
   climbSpeed: CLIMB_SPEED,
   descentSpeed: DESCENT_SPEED,
+  unlimitedBoost: false,
 };
 
 export type Collision = 'ground' | 'boundary' | null;
@@ -38,6 +40,14 @@ export const ROLL_RESPONSE_RATE = TUNING.flight.rollRate;
 export const PITCH_RESPONSE_RATE = TUNING.flight.pitchRate;
 export const YAW_RESPONSE_RATE = TUNING.flight.yawRate;
 export const RECOVERY_DURATION = .45;
+
+export const BOOST_ACCEL_TAU = .22;
+export const BOOST_GLIDE_TAU = .48;
+export const BOOST_DRAIN_RATE = .22; // ~4.5s continuous boost from 100%, instantly refilled by rings & orbs
+export const BOOST_REGEN_RATE = .18;
+export const BOOST_REARM_THRESHOLD = .18;
+export const OVERDRIVE_BONUS_SPEED = 2.4;
+export const OVERDRIVE_DURATION = 1.1;
 
 export class FlightController {
   readonly position = new THREE.Vector3();
@@ -56,13 +66,19 @@ export class FlightController {
   pitch = 0;
   roll = 0;
   speed = 0;
+  peakSpeed = 0;
   lateralVelocity = 0;
   verticalVelocity = 0;
   altitude = DEFAULT_ALTITUDE;
   turbo = false;
+  overdrive = false;
+  boostEnergy = 1;
+  boostDepleted = false;
+  boostLevel = 0;
   collision: Collision = null;
   recovering = false;
 
+  private overdriveLeft = 0;
   private recoveryLeft = 0;
   private lastSafeDistance = 0;
   private elapsed = 0;
@@ -86,13 +102,32 @@ export class FlightController {
     this.yaw = 0;
     this.pitch = 0;
     this.roll = 0;
-    this.speed = 0;
+    this.speed = this.settings.forwardSpeed;
+    this.peakSpeed = 0;
     this.turbo = false;
+    this.overdrive = false;
+    this.boostEnergy = 1;
+    this.boostDepleted = false;
+    this.boostLevel = 0;
+    this.overdriveLeft = 0;
     this.lastSafeDistance = 0;
     this.recoveryLeft = 0;
     this.recovering = false;
     this.collision = null;
     this.elapsed = 0;
+  }
+
+  /** Refills boost energy (e.g., on ring pass or energy orb) and optionally triggers Ring Afterburner overdrive! */
+  addBoostEnergy(amount: number, triggerOverdrive = false) {
+    this.boostEnergy = clamp(this.boostEnergy + amount, 0, 1);
+    if (this.boostEnergy >= BOOST_REARM_THRESHOLD) this.boostDepleted = false;
+    if (triggerOverdrive) {
+      this.overdriveLeft = Math.max(this.overdriveLeft, OVERDRIVE_DURATION);
+      this.overdrive = true;
+      const surgeSpeed = this.settings.turboSpeed + OVERDRIVE_BONUS_SPEED;
+      this.speed = Math.max(this.speed, surgeSpeed);
+      this.peakSpeed = Math.max(this.peakSpeed, this.speed);
+    }
   }
 
   checkpoint(index: number) {
@@ -118,6 +153,10 @@ export class FlightController {
     this.lateralVelocity = 0;
     this.verticalVelocity = 0;
     this.turbo = false;
+    this.overdrive = false;
+    this.overdriveLeft = 0;
+    this.boostLevel = 0;
+    this.speed = this.settings.forwardSpeed;
     this.roll = 0;
     this.pitch = 0;
     this.yaw = 0;
@@ -126,6 +165,7 @@ export class FlightController {
   update(dt: number, input: number | FlightInput, active: boolean) {
     if (!active) {
       this.turbo = false;
+      this.overdrive = false;
       this.verticalVelocity = 0;
       return;
     }
@@ -141,6 +181,7 @@ export class FlightController {
         );
         this.previous.copy(this.position);
         this.distance = this.lastSafeDistance;
+        this.speed = this.settings.forwardSpeed;
         this.recovering = false;
         this.collision = null;
       }
@@ -155,12 +196,59 @@ export class FlightController {
     }
 
     const controls = typeof input === 'number' ? { steering: input, verticalInput: 0, turbo: false } : input;
-    this.turbo = controls.turbo;
-    const forward = controls.turbo ? this.settings.turboSpeed : this.settings.forwardSpeed;
-    this.distance = Math.min(this.course.length, this.distance + forward * dt);
+    const wasTurbo = this.turbo;
+    const wantsBoost = controls.turbo;
+    const canBoost = this.settings.unlimitedBoost || (!this.boostDepleted && this.boostEnergy > 0);
+    this.turbo = wantsBoost && canBoost;
+
+    if (this.overdriveLeft > 0) this.overdriveLeft = Math.max(0, this.overdriveLeft - dt);
+    this.overdrive = this.overdriveLeft > 0;
+
+    if (this.turbo) {
+      if (!this.settings.unlimitedBoost) {
+        this.boostEnergy = Math.max(0, this.boostEnergy - BOOST_DRAIN_RATE * dt);
+        if (this.boostEnergy <= 0) {
+          this.boostDepleted = true;
+          this.turbo = false;
+        }
+      }
+      // Visceral initial surge kick on fist close!
+      if (!wasTurbo && this.turbo) {
+        const kick = this.settings.forwardSpeed + (this.settings.turboSpeed - this.settings.forwardSpeed) * .45;
+        this.speed = Math.max(this.speed, kick);
+      }
+    } else {
+      this.boostEnergy = Math.min(1, this.boostEnergy + BOOST_REGEN_RATE * dt);
+      if (this.boostDepleted && this.boostEnergy >= BOOST_REARM_THRESHOLD) this.boostDepleted = false;
+    }
+
+    const baseSpeed = this.settings.forwardSpeed;
+    // Realistic dive/climb aerodynamics: diving builds forward momentum; steep climbing adds light gravity drag.
+    const aeroDelta = this.verticalVelocity < -.15
+      ? Math.min(2.0, -this.verticalVelocity * .55)
+      : this.verticalVelocity > .15
+        ? -Math.min(.9, this.verticalVelocity * .22)
+        : 0;
+    const boostTarget = (this.overdrive
+      ? this.settings.turboSpeed + OVERDRIVE_BONUS_SPEED
+      : this.turbo
+        ? this.settings.turboSpeed
+        : baseSpeed) + aeroDelta;
+    const speedTau = boostTarget > this.speed ? BOOST_ACCEL_TAU : BOOST_GLIDE_TAU;
+    if (this.speed <= 0) this.speed = baseSpeed;
+    this.speed += (boostTarget - this.speed) * (1 - Math.exp(-dt / speedTau));
+    if (Math.abs(this.speed - baseSpeed) < .02 && boostTarget === baseSpeed) this.speed = baseSpeed;
+
+    const span = Math.max(1, this.settings.turboSpeed - baseSpeed);
+    this.boostLevel = clamp((this.speed - baseSpeed) / span, 0, 1.5);
+    this.peakSpeed = Math.max(this.peakSpeed, this.speed);
+
+    this.distance = Math.min(this.course.length, this.distance + this.speed * dt);
 
     const steering = clamp(controls.steering, -1, 1);
     const vertical = clamp(controls.verticalInput, -1, 1);
+    // High-speed banking gives slightly crisper turn authority, with subtle alpine hover micro-bob.
+    const speedBankScale = 1 + Math.min(.2, this.boostLevel * .15);
     const target = steering * this.settings.maxLateralSpeed;
     this.lateralVelocity += (target - this.lateralVelocity) * (1 - Math.exp(-dt / LATERAL_VELOCITY_TAU));
     this.position.x += this.lateralVelocity * dt;
@@ -172,16 +260,18 @@ export class FlightController {
     }
     this.altitude = clamp(this.altitude + this.verticalVelocity * dt, this.settings.minAltitude, this.settings.maxAltitude);
 
+    const hoverBob = Math.sin(this.elapsed * 3.8) * .035 * (1 - Math.min(.7, Math.abs(vertical)));
     this.course.sample(this.distance, this.center, this.tangent);
     this.position.z = this.center.z;
-    this.position.y = altitudeReference(this.position.z) + this.altitude;
-    this.velocity.set(this.lateralVelocity, this.verticalVelocity, -forward);
-    this.speed = forward;
+    this.position.y = altitudeReference(this.position.z) + this.altitude + hoverBob;
+    this.velocity.set(this.lateralVelocity, this.verticalVelocity, -this.speed);
 
-    this.roll += (-steering * .36 - this.roll) * (1 - Math.exp(-dt * ROLL_RESPONSE_RATE));
-    const targetPitch = -.045 - (controls.turbo ? .075 : 0) - vertical * .065;
+    // Expressive realistic quadcopter banking roll (~27 deg max) + forward thrust pitch + turn yaw coupling.
+    const propWashRoll = Math.abs(this.lateralVelocity) > 3.5 ? Math.sin(this.elapsed * 29) * .012 : 0;
+    this.roll += (-steering * .46 * speedBankScale + propWashRoll - this.roll) * (1 - Math.exp(-dt * ROLL_RESPONSE_RATE));
+    const targetPitch = -.06 - this.boostLevel * .11 - vertical * .085;
     this.pitch += (targetPitch - this.pitch) * (1 - Math.exp(-dt * PITCH_RESPONSE_RATE));
-    this.yaw += (-steering * .12 - this.yaw) * (1 - Math.exp(-dt * YAW_RESPONSE_RATE));
+    this.yaw += (-steering * .16 - this.yaw) * (1 - Math.exp(-dt * YAW_RESPONSE_RATE));
 
     this.collision = this.collisionAt();
     if (this.collision) this.recover();

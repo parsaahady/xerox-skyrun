@@ -1,4 +1,5 @@
 import { bodyCenter } from './Steering';
+import type { BodyMetrics } from './Steering';
 import { TUNING } from '../game/Tuning';
 import type { PosePoint } from './TrackingTypes';
 
@@ -52,7 +53,7 @@ export class PlayerLock {
 
     const candidates = poses
       .map(points => ({ points, sample: bodyCenter(points) }))
-      .filter((item): item is { points: PosePoint[]; sample: Sample } => !!item.sample);
+      .filter((item): item is { points: PosePoint[]; sample: BodyMetrics } => !!item.sample);
     this.detected = candidates.length;
     const result: PlayerLockResult = { pose: null, state: this.state, detected: this.detected, takeover: false };
 

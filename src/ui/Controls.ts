@@ -6,17 +6,17 @@ export function controls(root: HTMLElement, onClose: () => void = () => {}) {
   modal.innerHTML = `<div class="modal-backdrop"></div>
     <section class="modal controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title">
       <div class="modal-heading">
-        <div><span class="eyebrow">THREE EASY STEPS / 02</span><h2 id="controls-title">How to play<span>.</span></h2></div>
+        <div><span class="eyebrow">FULL BODY FLIGHT / 02</span><h2 id="controls-title">How to play<span>.</span></h2></div>
         <button class="icon-button close-modal" aria-label="Close how to play">${icon('close', 22)}</button>
       </div>
-      <p class="persian-instruction" lang="fa" dir="rtl">بدنت رو به چپ و راست ببر، با دستِ بالا ارتفاع رو تنظیم کن و برای توربو دستت رو مشت کن!</p>
+      <p class="persian-instruction" lang="fa" dir="rtl">شانه‌هات رو به چپ و راست کج کن یا حرکت بده، بدنت رو کمی بالا و پایین ببر تا ارتفاع تغییر کنه، و با مشت کردن هر دست توربو بزن!</p>
       <div class="steps">
-        <article><span class="step-number">01</span><div class="step-illustration">${icon('camera', 43)}<i></i>${icon('body', 43)}</div><h3>Instant 0.5s lock</h3><p>Stand in view and raise either hand. If both hands show, the higher raised hand auto-locks.</p></article>
-        <article><span class="step-number">02</span><div class="step-illustration">${icon('arrow-left', 29)}${icon('hand', 43)}${icon('arrow', 29)}</div><h3>Steer &amp; match height</h3><p>Body leans or steps steer left/right. Raise or lower your locked hand to hit high and low rings.</p></article>
-        <article><span class="step-number">03</span><div class="step-illustration">${icon('bolt', 38)}${icon('target', 38)}${icon('flag', 38)}</div><h3>Fist for turbo</h3><p>Close your fist for instant turbo speed to beat the Gold time. Collect all 10 rings, then finish.</p></article>
+        <article><span class="step-number">01</span><div class="step-illustration">${icon('camera', 43)}<i></i>${icon('body', 43)}</div><h3>0.5s Body Lock</h3><p>Just stand comfortably in view for 0.5 seconds. Your shoulder center, tilt &amp; height lock automatically.</p></article>
+        <article><span class="step-number">02</span><div class="step-illustration">${icon('arrow-left', 29)}${icon('body', 43)}${icon('arrow', 29)}</div><h3>Lean &amp; Rise / Dip</h3><p>Tilt or shift your shoulders left/right to bank &amp; steer. Rise slightly to climb, dip slightly to dive.</p></article>
+        <article><span class="step-number">03</span><div class="step-illustration">${icon('bolt', 38)}${icon('hand', 40)}</div><h3>Fist = Pure Speed</h3><p>Close either fist anytime for Boost! Pass through rings while boosting for Overdrive surge.</p></article>
       </div>
-      <div class="safety-note">${icon('info', 18)} Forward flight is automatic. Keyboard fallback: A / D or ← / → to steer; W / S or ↑ / ↓ for altitude; Shift for turbo. All AI runs 100% locally.</div>
-      <div class="modal-footer"><span>PARALLEL LOW-LATENCY TRACKING · LOCAL ONLY</span><button class="primary-button compact close-modal">GOT IT ${icon('check', 17)}</button></div>
+      <div class="safety-note">${icon('info', 18)} Keyboard fallback: A / D or ← / → to steer; W / S or ↑ / ↓ for altitude; Shift for Boost. Switch themes (Alpine / Sunset / Twilight) in Settings!</div>
+      <div class="modal-footer"><span>BODY STEER + HEIGHT · HAND SPEED ONLY</span><button class="primary-button compact close-modal">GOT IT ${icon('check', 17)}</button></div>
     </section>`;
   modal.querySelectorAll('.close-modal,.modal-backdrop').forEach(el => el.addEventListener('click', () => {
     modal.classList.remove('open');

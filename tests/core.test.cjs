@@ -2,14 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const THREE = require('three');
 const base = '../node_modules/.cache/skyrun-tests/';
-const { bodyCenter, normalizedSteering, SteeringController } = require(base + 'hand/Steering.js');
+const { bodyCenter, normalizedSteering, normalizedBodyAltitude, SteeringController } = require(base + 'hand/Steering.js');
 const { PlayerLock } = require(base + 'hand/PlayerLock.js');
 const { palmCenter, normalizedAltitude, HandController, HAND_CONFIG } = require(base + 'hand/HandControl.js');
 const { classifyHandGesture, gesture } = require(base + 'hand/GestureDetector.js');
-const { RaceCourse, RING_COUNT, RING_RADIUS, ACCEPT_RADIUS, RING_ALTITUDES, FLIGHT_HEIGHT, DEFAULT_ALTITUDE, MIN_ALTITUDE, MAX_ALTITUDE, FORWARD_SPEED, TURBO_SPEED, MAX_LATERAL_SPEED, CLIMB_SPEED, DESCENT_SPEED, altitudeReference } = require(base + 'gameplay/RaceCourse.js');
-const { ringCrossing } = require(base + 'gameplay/RingGate.js');
-const { calculateScore, formatRaceTime, RaceTimer } = require(base + 'gameplay/RaceState.js');
-const { FlightController, RECOVERY_DURATION } = require(base + 'drone/FlightController.js');
+const { RaceCourse, RING_COUNT, RING_RADIUS, ACCEPT_RADIUS, RING_ALTITUDES, RING_SPECS, FLIGHT_HEIGHT, DEFAULT_ALTITUDE, MIN_ALTITUDE, MAX_ALTITUDE, FORWARD_SPEED, TURBO_SPEED, MAX_LATERAL_SPEED, CLIMB_SPEED, DESCENT_SPEED, altitudeReference } = require(base + 'gameplay/RaceCourse.js');
+const { ringCrossing, ringCrossingDetail } = require(base + 'gameplay/RingGate.js');
+const { calculateScore, formatRaceTime, RaceTimer, ScoreTracker, gradeRingOffset, comboMultiplier } = require(base + 'gameplay/RaceState.js');
+const { FlightController, RECOVERY_DURATION, OVERDRIVE_BONUS_SPEED } = require(base + 'drone/FlightController.js');
 const { DroneCamera, CAMERA_POSITION_RATE, CAMERA_LOOK_RATE } = require(base + 'drone/DroneCamera.js');
 const { heightAt, waterY } = require(base + 'environment/Terrain.js');
 const { parseLaunchOptions } = require(base + 'game/LaunchOptions.js');
@@ -18,12 +18,14 @@ const { OneEuroFilter, oneEuroT90, firstOrderT90 } = require(base + 'game/Smooth
 const { TUNING, handTargetFps, clampPoseFps } = require(base + 'game/Tuning.js');
 const { modelDue, carryPhase } = require(base + 'hand/TrackingSchedule.js');
 
-function pose(x = .5, width = .2) {
+function pose(x = .5, width = .2, shoulderY = .3, tilt = 0) {
   const p = Array.from({ length: 33 }, () => ({ x: .5, y: .5, visibility: 1 }));
-  p[11] = { x: x - width / 2, y: .3, visibility: 1 };
-  p[12] = { x: x + width / 2, y: .3, visibility: 1 };
-  p[23] = { x: x - width / 2, y: .7, visibility: 1 };
-  p[24] = { x: x + width / 2, y: .7, visibility: 1 };
+  p[0] = { x, y: shoulderY - .12, visibility: 1 };
+  const dy = tilt * width * .5;
+  p[11] = { x: x - width / 2, y: shoulderY - dy, visibility: 1 };
+  p[12] = { x: x + width / 2, y: shoulderY + dy, visibility: 1 };
+  p[23] = { x: x - width / 2, y: shoulderY + .4, visibility: 1 };
+  p[24] = { x: x + width / 2, y: shoulderY + .4, visibility: 1 };
   return p;
 }
 
@@ -57,9 +59,14 @@ function handLandmarks(closed = false) {
 }
 
 function canvas() {
+  const grad = { addColorStop() {} };
   return {
     width: 0, height: 0,
-    getContext: () => ({ fillStyle: '', font: '', textAlign: '', shadowColor: '', shadowBlur: 0, fillText() {}, fillRect() {}, beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {} }),
+    getContext: () => ({
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', shadowColor: '', shadowBlur: 0,
+      fillText() {}, fillRect() {}, clearRect() {}, strokeRect() {}, beginPath() {}, arc() {}, stroke() {}, fill() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
+      createLinearGradient: () => grad, createRadialGradient: () => grad,
+    }),
   };
 }
 global.document = { createElement: () => canvas() };
@@ -227,29 +234,53 @@ test('player lock keeps foreground player, allows leaning, and rejects smaller p
   assert.equal(lock.takeovers, 1);
 });
 
-test('body center uses shoulders and hips, with shoulder fallback', () => {
-  const p = pose(.55, .24);
-  assert.equal(bodyCenter(p).x, .55);
-  assert.equal(bodyCenter(p).shoulderWidth, .24);
+test('body center computes shoulder-dominant x, nose+shoulder y, width and lean tilt', () => {
+  const p = pose(.55, .24, .32, .2);
+  const c = bodyCenter(p);
+  assert.ok(Math.abs(c.x - .55) < 1e-6);
+  assert.equal(c.shoulderWidth, .24);
+  assert.ok(Math.abs(c.tilt - .2) < 1e-6);
   p[23].visibility = 0; p[24].visibility = 0;
-  assert.equal(bodyCenter(p).x, .55);
+  assert.ok(Math.abs(bodyCenter(p).x - .55) < 1e-6);
   p[11].visibility = 0;
   assert.equal(bodyCenter(p), null);
 });
 
-test('body directions, 4.5% dead zone, maximum 1, sensitivity and inversion', () => {
-  assert.equal(normalizedSteering(.508, .5, .2), 0);
-  assert.equal(normalizedSteering(.509, .5, .2), 0);
-  assert.ok(normalizedSteering(.55, .5, .2) > 0);
-  assert.ok(normalizedSteering(.45, .5, .2) < 0);
-  assert.equal(normalizedSteering(.564, .5, .2), 1);
-  assert.equal(normalizedSteering(.436, .5, .2), -1);
+test('shoulder shift AND shoulder lean tilt steer cleanly with 3.8% dead zone and inversion', () => {
+  assert.equal(normalizedSteering(.505, .5, .2), 0);
+  assert.ok(normalizedSteering(.53, .5, .2) > 0);
+  assert.ok(normalizedSteering(.47, .5, .2) < 0);
+  assert.equal(normalizedSteering(.55, .5, .2), 1);
+  assert.equal(normalizedSteering(.45, .5, .2), -1);
+  // Leaning shoulders right (positive tiltDelta) steers right even with x centered!
+  assert.ok(normalizedSteering(.5, .5, .2, 'medium', false, .22) > .4);
+  assert.ok(normalizedSteering(.5, .5, .2, 'medium', false, -.22) < -.4);
   assert.ok(normalizedSteering(.53, .5, .2, 'low') < normalizedSteering(.53, .5, .2, 'medium'));
   assert.ok(normalizedSteering(.53, .5, .2, 'high') > normalizedSteering(.53, .5, .2, 'medium'));
-  assert.ok(normalizedSteering(.55, .5, .2, 'medium', true) < 0);
+  assert.ok(normalizedSteering(.53, .5, .2, 'medium', true) < 0);
 });
 
-test('body tracking grace preserves then neutralizes steering', () => {
+test('slight body rise/dip controls altitude smoothly without lean false-dive', () => {
+  assert.equal(normalizedBodyAltitude(.30, .30, .2), 0);
+  assert.ok(normalizedBodyAltitude(.27, .30, .2) > .5, 'rising slightly climbs');
+  assert.ok(normalizedBodyAltitude(.33, .30, .2) < -.5, 'dipping slightly descends');
+  assert.equal(normalizedBodyAltitude(.24, .30, .2), 1);
+  assert.equal(normalizedBodyAltitude(.36, .30, .2), -1);
+
+  const s = calibrated();
+  // Rise body slightly -> positive verticalInput!
+  const climb = s.update(pose(.5, .2, .26), [], 1000, .2);
+  assert.ok(climb.verticalInput > .4);
+  // Dip body slightly -> negative verticalInput!
+  const dive = s.update(pose(.5, .2, .34), [], 1200, .2);
+  assert.ok(dive.verticalInput < -.4);
+  // Lean sideways slightly -> steers right without accidentally diving
+  const lean = s.update(pose(.5, .2, .305, .22), [], 1400, .2);
+  assert.ok(lean.steering > .3);
+  assert.ok(Math.abs(lean.verticalInput) < .15);
+});
+
+test('body tracking grace preserves steering then neutralizes cleanly', () => {
   const s = calibrated();
   s.update(pose(.62), [hand()], 1000, .5);
   assert.ok(s.value > .8);
@@ -274,57 +305,55 @@ test('hand palm uses wrist and knuckles, with confidence and stable scale', () =
   assert.equal(palmCenter(h.landmarks), null);
 });
 
-test('hand altitude dead zone, up/down, maximum and sensitivity', () => {
-  assert.equal(normalizedAltitude(.507, .5, .2), 0);
-  assert.equal(normalizedAltitude(.493, .5, .2), 0);
-  assert.ok(normalizedAltitude(.4, .5, .2) > 0);
-  assert.ok(normalizedAltitude(.6, .5, .2) < 0);
-  assert.equal(normalizedAltitude(.3, .5, .2), 1);
-  assert.equal(normalizedAltitude(.7, .5, .2), -1);
-  assert.ok(normalizedAltitude(.4, .5, .2, 'low') < normalizedAltitude(.4, .5, .2, 'medium'));
-});
-
-test('two hands auto-pick the higher raised hand; locked hand never switches post-calibration', () => {
+test('hand controls speed boost ONLY — either fist activates turbo, altitude stays body-only', () => {
   const h = new HandController();
   h.beginCalibration();
-  // Left hand raised higher (y=.30) than Right hand (y=.65) -> auto-picks Left without deadlock!
-  for (let t = 0; t <= 500; t += 50) h.update([hand(.30, 'Left'), hand(.65, 'Right')], t, .05);
-  assert.equal(h.calibrating, false);
-  assert.equal(h.selected, 'Left');
-  // After lock, showing only Right hand must NOT switch!
-  h.update([hand(.4, 'Right')], 600, .05);
-  assert.equal(h.valid, false);
-  assert.equal(h.selected, 'Left');
-  // Explicit choice overrides auto
-  h.beginCalibration();
-  h.choose('Right');
-  h.update([hand(.30, 'Left'), hand(.65, 'Right')], 700, .05);
-  assert.equal(h.valid, true);
+  // Left hand fist activates turbo without locking out Right hand in auto mode
+  h.update([hand(.5, 'Left', 'Closed_Fist')], 1000, .05);
+  h.update([hand(.5, 'Left', 'Closed_Fist')], 1090, .05);
+  assert.equal(h.turbo, true);
+  assert.equal(h.value, 0, 'hand never emits altitude');
+  // Open palm turns turbo off after off-hysteresis
+  h.update([hand(.5, 'Left', 'Open_Palm')], 1130, .05);
+  assert.equal(h.turbo, true);
+  h.update([hand(.5, 'Left', 'Open_Palm')], 1250, .05);
+  assert.equal(h.turbo, false);
+  // Right hand fist also activates turbo cleanly!
+  h.update([hand(.5, 'Right', 'Closed_Fist')], 1300, .05);
+  h.update([hand(.5, 'Right', 'Closed_Fist')], 1390, .05);
+  assert.equal(h.turbo, true);
+  // Low confidence fist ignored
+  h.update([hand(.5, 'Right', 'Closed_Fist', .9, .2)], 1600, .05);
+  h.update([hand(.5, 'Right', 'Closed_Fist', .9, .2)], 1800, .05);
+  assert.equal(h.turbo, false);
+  // Immediate loss turns off turbo
+  h.update([hand(.5, 'Right', 'Closed_Fist')], 1900, .05);
+  h.update([hand(.5, 'Right', 'Closed_Fist')], 1990, .05);
+  assert.equal(h.turbo, true);
+  h.update([], 2000, .05);
+  assert.equal(h.turbo, false);
+  assert.equal(HAND_CONFIG.fistOnMs, 80);
 });
 
-test('fast 1-step calibration (~500ms) tolerates jitter and 1-frame dropout without resetting to 0%', () => {
+test('fast 0.5s body-only calibration locks neutral center, tilt & height with NO hand needed', () => {
   const s = new SteeringController();
   s.beginCalibration();
-  for (let t = 0; t <= 300; t += 50) s.update(pose(.5 + (t % 100 ? .015 : -.015)), [hand(.48 + (t % 100 ? .01 : -.01))], t, .05);
+  for (let t = 0; t <= 300; t += 50) s.update(pose(.5 + (t % 100 ? .012 : -.012), .2, .32), [], t, .05);
   const progressBeforeBlink = s.progress;
   assert.ok(progressBeforeBlink > .4);
-  // Brief 1-frame dropout must NOT wipe progress to 0%!
   s.update([], [], 350, .05);
   assert.ok(s.progress >= progressBeforeBlink * .9);
-  for (let t = 400; t <= 700; t += 50) s.update(pose(.5), [hand(.48)], t, .05);
+  for (let t = 400; t <= 700; t += 50) s.update(pose(.5, .2, .32), [], t, .05);
   assert.equal(s.stage, 'done');
   assert.equal(s.calibrating, false);
   assert.ok(Math.abs(s.neutral.x - .5) < .02);
-  assert.equal(s.hand.selected, 'Right');
+  assert.ok(Number.isFinite(s.neutral.y));
 });
 
 test('bystander hand outside locked player personal zone is ignored and cannot trigger turbo', () => {
   const s = new SteeringController();
-  const rightHandNear = hand(.45, 'Right', 'Open_Palm');
-  for (const pt of rightHandNear.landmarks) pt.x += .32; // near x = .82
   s.beginCalibration();
-  assert.equal(s.calibrateNow(pose(.82, .18), [rightHandNear]), true);
-  // Bystander far on the left (x = .15) makes a Closed_Fist — must be rejected!
+  assert.equal(s.calibrateNow(pose(.82, .18), []), true);
   const bystanderFist = hand(.45, 'Right', 'Closed_Fist');
   for (const pt of bystanderFist.landmarks) pt.x -= .35; // near x = .15
   s.update(pose(.82, .18), [bystanderFist], 1000, .05);
@@ -333,58 +362,19 @@ test('bystander hand outside locked player personal zone is ignored and cannot t
   assert.equal(s.hand.valid, false);
 });
 
-test('body-only start allows instant launch and late hand auto-lock in race', () => {
-  const s = new SteeringController();
-  s.beginCalibration();
-  s.update(pose(.52), [], 0, .05);
-  assert.equal(s.completeBodyOnly(), true);
-  assert.equal(s.stage, 'done');
-  assert.equal(s.hand.selected, null);
-  // Raising a hand mid-race automatically locks and calibrates it!
-  s.update(pose(.52), [hand(.45, 'Left')], 100, .05);
-  assert.equal(s.hand.selected, 'Left');
-  assert.ok(s.hand.neutral !== null);
-});
-
-test('Closed_Fist activates turbo quickly (90 ms), has off hysteresis, immediate loss and confidence gate', () => {
-  const h = new HandController();
-  h.beginCalibration();
-  assert.equal(h.calibrateNow([hand()]), true);
-  h.update([hand(.5, 'Right', 'Closed_Fist')], 1000, .05);
-  assert.equal(h.turbo, false);
-  h.update([hand(.5, 'Right', 'Closed_Fist')], 1085, .05);
-  assert.equal(h.turbo, false);
-  h.update([hand(.5, 'Right', 'Closed_Fist')], 1095, .05);
-  assert.equal(h.turbo, true);
-  h.update([hand(.5, 'Right', 'Open_Palm')], 1140, .05);
-  assert.equal(h.turbo, true);
-  h.update([hand(.5, 'Right', 'Open_Palm')], 1260, .05);
-  assert.equal(h.turbo, false);
-  h.update([hand(.5, 'Right', 'Closed_Fist', .9, .2)], 1500, .05);
-  h.update([hand(.5, 'Right', 'Closed_Fist', .9, .2)], 1700, .05);
-  assert.equal(h.turbo, false);
-  h.update([hand(.5, 'Right', 'Closed_Fist')], 1900, .05);
-  h.update([hand(.5, 'Right', 'Closed_Fist')], 2000, .05);
-  assert.equal(h.turbo, true);
-  h.update([], 2010, .05);
-  assert.equal(h.turbo, false);
-  assert.equal(h.value, 0);
-  assert.equal(HAND_CONFIG.fistOnMs, 90);
-});
-
-test('shared output combines body steering, hand altitude and turbo simultaneously', () => {
+test('shared output combines body steering, body altitude and fist turbo simultaneously', () => {
   const s = calibrated();
-  s.update(pose(.6), [hand(.35, 'Right', 'Closed_Fist')], 1000, .05);
-  const first = s.update(pose(.6), [hand(.35, 'Right', 'Closed_Fist')], 1100, .1);
+  s.update(pose(.56, .2, .25, .15), [hand(.45, 'Right', 'Closed_Fist')], 1000, .05);
+  const first = s.update(pose(.56, .2, .25, .15), [hand(.45, 'Right', 'Closed_Fist')], 1100, .1);
   assert.ok(first.steering > .5);
   assert.ok(first.verticalInput > .5);
   assert.equal(first.turbo, true);
   assert.equal(first.trackingValid, true);
-  const bodyLost = s.update([], [hand(.35, 'Right', 'Closed_Fist')], 1150, .05);
+  const bodyLost = s.update([], [hand(.45, 'Right', 'Closed_Fist')], 1150, .05);
   assert.equal(bodyLost.trackingValid, true);
   assert.equal(bodyLost.turbo, true);
-  const handLost = s.update(pose(.6), [], 1200, .05);
-  assert.equal(handLost.verticalInput, 0);
+  const handLost = s.update(pose(.56, .2, .25), [], 1200, .05);
+  assert.ok(handLost.verticalInput > .4, 'body altitude continues even when hand disappears');
   assert.equal(handLost.turbo, false);
   assert.equal(handLost.trackingValid, true);
 });
@@ -414,36 +404,62 @@ test('ring crossing is previous to current, fair inside visual radius only', () 
   assert.equal(ringCrossing(new THREE.Vector3(0, 6, -1), new THREE.Vector3(0, 6, 1), g, hit), null);
 });
 
-test('ring scoring is sequential and exactly once; outside does not score', () => {
+test('ring scoring supports both Strict mode and Arcade Flow mode with Gold/Moving rings & Orbs', () => {
+  // Strict mode
   const c = new Checkpoints();
+  c.flowMode = false;
   c.reset();
   assert.equal(cross(c, c.gates[0], c.gates[0].position.x + 6), 'miss');
   assert.equal(c.score, 0);
+  assert.equal(c.index, 0);
   assert.equal(cross(c, c.gates[0]), 'ring');
   assert.equal(c.index, 1);
-  assert.equal(c.score, 100);
+  assert.equal(c.collectedCount, 1);
+  assert.equal(c.lastDetail.grade, 'PERFECT');
   assert.equal(c.gates[0].collected, true);
   assert.equal(cross(c, c.gates[0]), null);
-  assert.equal(c.score, 100);
   assert.equal(cross(c, c.gates[2]), null);
-  assert.equal(c.index, 1);
   assert.equal(cross(c, c.gates[1]), 'ring');
-  assert.equal(c.score, 200);
+  assert.equal(c.collectedCount, 2);
+  assert.equal(cross(c, c.finishGate), 'early-finish');
+
+  // Arcade Flow mode: miss advances smoothly and still allows finishing
+  const f = new Checkpoints();
+  f.flowMode = true;
+  f.reset();
+  assert.equal(cross(f, f.gates[0], f.gates[0].position.x + 6), 'miss');
+  assert.equal(f.index, 1);
+  assert.equal(f.collectedCount, 0);
+  assert.equal(cross(f, f.finishGate), 'finish');
+  assert.equal(f.completed, true);
+
+  // Moving rings animate over time & Gold rings exist
+  assert.ok(RING_SPECS.filter(s => s.kind === 'gold').length >= 2);
+  const movingIdx = f.gates.findIndex(g => g.moveAxis === 'x');
+  assert.ok(movingIdx >= 0);
+  f.reset();
+  const baseX = f.gates[movingIdx].position.x;
+  f.update(.6, new THREE.Vector3(0, 6, 60), true);
+  assert.notEqual(f.gates[movingIdx].position.x, baseX);
+
+  // Energy orb pickup
+  f.reset();
+  const orbPos = f.orbs[0].position.clone();
+  f.setPrevious(orbPos.clone().add(new THREE.Vector3(0, 0, 2)));
+  assert.equal(f.update(.05, orbPos, true), 'orb');
+  assert.equal(f.orbs[0].collected, true);
 });
 
-test('finish requires all rings and an inside plane crossing', () => {
+test('finish requires all rings in strict mode and scores cleanly', () => {
   const c = new Checkpoints();
-  c.reset();
-  assert.equal(cross(c, c.finishGate), 'early-finish');
-  assert.equal(c.completed, false);
+  c.flowMode = false;
   c.reset();
   for (const g of c.gates) assert.equal(cross(c, g), 'ring');
-  assert.equal(c.score, 1000);
+  assert.equal(c.collectedCount, 10);
   assert.equal(cross(c, c.finishGate, c.finishGate.position.x + 8), 'finish-outside');
   assert.equal(c.completed, false);
   assert.equal(cross(c, c.finishGate), 'finish');
   assert.equal(c.completed, true);
-  assert.equal(c.score, 1000);
 });
 
 test('monotonic race timer, pause and MM:SS.CS format', () => {
@@ -457,26 +473,74 @@ test('monotonic race timer, pause and MM:SS.CS format', () => {
   assert.equal(formatRaceTime(0), '00:00.00');
 });
 
-test('realistic score formula, time bonus clamp and Gold/Silver/Bronze ratings', () => {
-  assert.deepEqual(calculateScore(10, 17), { ringScore: 1000, timeBonus: 210, finalScore: 1210, time: 17, rings: 10, rating: 'GOLD' });
-  assert.equal(calculateScore(10, 14).timeBonus, 300);
+test('Scoring 2.0 tracks precision, combo multipliers, Gold/Turbo rings, Orbs, Clean Run and S+ grade', () => {
+  assert.equal(gradeRingOffset(1.0, 5.4), 'PERFECT');
+  assert.equal(gradeRingOffset(2.5, 5.4), 'GREAT');
+  assert.equal(gradeRingOffset(4.5, 5.4), 'GOOD');
+  assert.equal(comboMultiplier(1), 1);
+  assert.equal(comboMultiplier(3), 1.5);
+  assert.equal(comboMultiplier(7), 3);
+
+  const tracker = new ScoreTracker();
+  for (let i = 0; i < 10; i++) {
+    tracker.recordRing('PERFECT', i === 3 || i === 7, i % 2 === 0, .95);
+  }
+  tracker.recordOrb();
+  tracker.recordOrb();
+  const res = tracker.finalize(16, 17.4);
+  assert.equal(res.rings, 10);
+  assert.equal(res.perfects, 10);
+  assert.equal(res.maxStreak, 10);
+  assert.equal(res.cleanRunBonus, 300);
+  assert.equal(res.orbScore, 70);
+  assert.equal(res.goldBonus, 300);
+  assert.equal(res.turboBonus, 250);
+  assert.ok(res.comboBonus > 1000);
+  assert.equal(res.grade, 'S+');
+  assert.equal(res.rating, 'GOLD');
+  assert.equal(res.accuracy, 95);
+
+  // Backwards-compatible calculateScore sanity
+  assert.equal(calculateScore(10, 14).timeBonus, 400);
   assert.equal(calculateScore(10, 22).rating, 'SILVER');
-  assert.equal(calculateScore(10, 26).timeBonus, 0);
   assert.equal(calculateScore(10, 26).rating, 'BRONZE');
 });
 
-test('agile flight speeds, quick 90% response (<130ms), dynamic yaw and fast recovery', () => {
+test('Fist Boost 2.0 has surge kick, smooth acceleration, glide momentum, energy bar and Overdrive', () => {
   const f = new FlightController();
   f.reset();
   const start = f.position.clone();
-  f.update(1, { steering: 0, verticalInput: 0, turbo: false }, true);
-  assert.equal(f.distance, FORWARD_SPEED);
+  f.update(.5, { steering: 0, verticalInput: 0, turbo: false }, true);
+  assert.ok(Math.abs(f.speed - FORWARD_SPEED) < .05);
   assert.ok(f.position.z < start.z);
-  f.reset();
-  f.update(1, { steering: 0, verticalInput: 0, turbo: true }, true);
-  assert.equal(f.distance, TURBO_SPEED);
-  assert.equal(f.turbo, true);
 
+  // Fist close gives immediate surge kick and accelerates toward TURBO_SPEED while draining boostEnergy
+  f.update(.05, { steering: 0, verticalInput: 0, turbo: true }, true);
+  assert.equal(f.turbo, true);
+  assert.ok(f.speed > FORWARD_SPEED + 2.5, `expected instant surge kick, got ${f.speed}`);
+  assert.ok(f.boostEnergy < 1);
+  for (let i = 0; i < 40; i++) f.update(1 / 60, { steering: 0, verticalInput: 0, turbo: true }, true);
+  assert.ok(f.speed > TURBO_SPEED - .6, `expected near TURBO_SPEED, got ${f.speed}`);
+
+  // Open hand smoothly glides down instead of slamming instantly to FORWARD_SPEED, and recharges energy
+  const speedAtRelease = f.speed;
+  const energyAtRelease = f.boostEnergy;
+  f.update(.05, { steering: 0, verticalInput: 0, turbo: false }, true);
+  assert.ok(f.speed < speedAtRelease && f.speed > FORWARD_SPEED + 1, 'should glide smoothly on release');
+  assert.ok(f.boostEnergy > energyAtRelease, 'should recharge energy when hand is open');
+
+  // Dive-to-speed aerodynamics: diving builds extra forward momentum!
+  f.reset();
+  for (let i = 0; i < 30; i++) f.update(1 / 60, { steering: 0, verticalInput: -1, turbo: false }, true);
+  assert.ok(f.speed > FORWARD_SPEED + .5, `diving should gain speed, got ${f.speed}`);
+
+  // Ring Afterburner Overdrive pushes speed above TURBO_SPEED and refills energy
+  f.reset();
+  f.addBoostEnergy(.5, true);
+  assert.equal(f.overdrive, true);
+  assert.ok(f.speed >= TURBO_SPEED + OVERDRIVE_BONUS_SPEED - .01);
+
+  // Lateral & vertical 90% response stay ultra-snappy (<135ms)
   f.reset();
   let lateral = null, vertical = null;
   for (let i = 1; i <= 40; i++) {
@@ -487,9 +551,8 @@ test('agile flight speeds, quick 90% response (<130ms), dynamic yaw and fast rec
   }
   assert.ok(lateral !== null && lateral < 130, `expected lateral T90 < 130ms, got ${lateral}ms`);
   assert.ok(vertical !== null && vertical < 135, `expected vertical T90 < 135ms, got ${vertical}ms`);
-  assert.ok(f.yaw < 0 && f.roll < 0, 'drone banks and yaws naturally into right turn');
+  assert.ok(f.yaw < 0 && f.roll < 0);
 
-  // Climb and descent caps
   f.reset();
   for (let i = 0; i < 40; i++) f.update(1 / 60, { steering: 0, verticalInput: 1, turbo: false }, true);
   assert.ok(f.verticalVelocity <= CLIMB_SPEED && f.verticalVelocity > CLIMB_SPEED - .15);
