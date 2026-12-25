@@ -5,6 +5,7 @@ import { INFER_NORMAL } from '../game/LaunchOptions';
 import { chooseDelegate, failureNote, isSoftwareRenderer } from './Delegate';
 import type { Delegate, GpuProbe, Model } from './Delegate';
 import { clampPoseFps, handTargetFps } from '../game/Tuning';
+import { carryPhase, modelDue } from './TrackingSchedule';
 interface Result {
   type: string; model: Model; landmarks?: PosePoint[]; hands?: HandData[]; latency?: number; time?: number;
   delegates?: Record<Model, Delegate>; requested?: Record<Model, Delegate>; notes?: Record<Model, string>; gpu?: GpuProbe; message?: string;
@@ -97,13 +98,13 @@ export class PoseTracker {
     if (!this.ready || this.closed || video.readyState < 2) return;
     if (this.lastFrame.pose === 0 && this.lastFrame.hand === 0) this.lastFrame.hand = now - handInterval / 2;
     const models: Model[] = [];
-    if (!this.busy.pose && now - this.lastFrame.pose >= poseInterval) models.push('pose');
-    if (!this.busy.hand && now - this.lastFrame.hand >= handInterval) models.push('hand');
+    if (modelDue(this.lastFrame.pose, now, poseInterval, this.busy.pose)) models.push('pose');
+    if (modelDue(this.lastFrame.hand, now, handInterval, this.busy.hand)) models.push('hand');
     if (!models.length) return;
     this.drawFrame(video); this.frameTime = Math.max(this.frameTime + 1, now);
     for (const model of models) {
-      const interval = model === 'pose' ? poseInterval : handInterval, elapsed = now - this.lastFrame[model];
-      this.lastFrame[model] = this.lastFrame[model] > 0 ? now - (elapsed % interval) : now;
+      const interval = model === 'pose' ? poseInterval : handInterval;
+      this.lastFrame[model] = carryPhase(this.lastFrame[model], now, interval);
       this.busy[model] = true;
     }
     for (const model of models) {

@@ -43,7 +43,6 @@ export class Game {
     if (typeof ResizeObserver !== 'undefined') { this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(root.querySelector('#main-view')!); } window.addEventListener('resize', () => this.resize(), { passive: true }); document.addEventListener('fullscreenchange', () => { this.updateFullscreenButton(); this.resize(); });
     window.addEventListener('keydown', e => this.keydown(e)); window.addEventListener('keyup', e => this.keys.delete(e.code)); window.addEventListener('blur', () => { this.keys.clear(); if (this.phase === 'race' && !this.paused) this.pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && this.phase === 'race' && !this.paused) this.pause(); });
     root.querySelector('#keyboard-fallback')!.addEventListener('click', () => { this.steering.keyboardCalibration(); this.beginCountdown(); }); root.querySelector('#calibration-cancel')!.addEventListener('click', () => this.mainMenu());
-    setInterval(() => { if (this.trackingEnabled && this.webcam.stream) void this.tracker.update(this.webcam.video, this.settings.data.trackingFps); }, 33);
     setTimeout(() => root.querySelector('#loading')!.classList.add('finished'), 350); requestAnimationFrame(this.loop); (window as Window & { __SKYRUN__?: Game }).__SKYRUN__ = this;
   }
   private resize() { const main = this.root.querySelector<HTMLElement>('#main-view')!; const w = main.clientWidth || innerWidth, h = main.clientHeight || innerHeight; this.renderer.resize(w, h); this.camera.resize(w, h); }
@@ -92,6 +91,7 @@ export class Game {
   private loop = (now: number) => {
     requestAnimationFrame(this.loop); const rawDt = Math.max((now - this.lastTime) / 1000, .0001), dt = Math.min(rawDt, .05), controlDt = Math.min(rawDt, .25); this.lastTime = now; if (this.warmupFrames > 0) this.warmupFrames--; else this.renderer.adapt(rawDt * 1000);
     this.loopFrameTimes.push(now); this.loopFps = rate(this.loopFrameTimes, 1000); this.renderFps = rate(this.renderFrameTimes, 1000);
+    if (this.trackingEnabled && this.webcam.stream) void this.tracker.update(this.webcam.video, this.settings.data.trackingFps);
     const points = this.pose(now), hands = this.hands(now); this.lastPose = points; this.lastHands = hands; this.preview.draw(points, hands, this.steering.hand.selected);
     if (this.phase === 'calibration') { this.control = this.steering.update(points, hands, now, controlDt); this.renderCalibration(); if (this.steering.stage === 'done' && !this.steering.calibrating) this.beginCountdown(); }
     if (this.phase === 'countdown') { const remaining = Math.min(3, 3 - Math.floor((now - this.countdownStart) / 1000)); this.root.querySelector<HTMLElement>('#countdown')!.textContent = String(Math.max(1, remaining)); if (remaining <= 0) this.startRace(); }
