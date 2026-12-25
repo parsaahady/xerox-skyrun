@@ -5,7 +5,8 @@ export interface DebugStats {
   poseFps: number; handFps: number; targetFps: number;
   poseAge: number; handAge: number; inputAge: number; inputSource: string;
   poseCapturedAt: number; poseReceivedAt: number; handCapturedAt: number; handReceivedAt: number;
-  renderFps: number; pixelRatio: number; phase: string; tracking: boolean; worker: boolean;
+  renderFps: number; loopFps: number; pixelRatio: number; phase: string; tracking: boolean; worker: boolean;
+  lite: boolean; shadows: boolean; quality: string; renderCap: number;
   delegates: { pose: string; hand: string };
   tuning: { bodySmoothing: number; handSmoothing: number };
   t90: {
@@ -63,7 +64,8 @@ export class DebugOverlay {
       `FRAME AGE  body ${f(s.poseAge)} ms  cap ${ts(s.poseCapturedAt)}  rx ${ts(s.poseReceivedAt)}`,
       `FRAME AGE  hand ${f(s.handAge)} ms  cap ${ts(s.handCapturedAt)}  rx ${ts(s.handReceivedAt)}`,
       `INPUT AGE  ${f(s.inputAge)} ms  source ${s.inputSource}`,
-      `RENDER  ${f(s.renderFps)} fps  pixelRatio ${f(s.pixelRatio, 2)}  tracking ${s.tracking ? 'ON' : 'OFF'}  worker ${s.worker ? 'yes' : 'no'}`,
+      `RENDER  ${f(s.renderFps)} fps  loop ${f(s.loopFps)} fps  pixelRatio ${f(s.pixelRatio, 2)}  cap ${s.lite ? s.renderCap : 'rAF'}`,
+      `MODE  lite ${s.lite ? 'ON' : 'OFF'}  shadows ${s.shadows ? 'ON' : 'OFF'}  quality ${s.quality}  tracking ${s.tracking ? 'ON' : 'OFF'}  worker ${s.worker ? 'yes' : 'no'}`,
       `DELEGATES  pose ${s.delegates.pose}  hand ${s.delegates.hand}`,
       `SMOOTH 90%  body ${f(s.t90.bodySmoothing, 0)} ms  hand ${f(s.t90.handSmoothing, 0)} ms  (tau ${f(s.tuning.bodySmoothing, 3)} / ${f(s.tuning.handSmoothing, 3)} s)`,
       `PHYSICS 90%  lateral vel ${f(s.t90.lateralVelocity, 0)} ms  vertical vel ${f(s.t90.verticalVelocity, 0)} ms`,

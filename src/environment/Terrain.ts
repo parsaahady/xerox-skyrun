@@ -30,8 +30,9 @@ function terrainTexture() {
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
-  constructor() {
-    const geometry = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 100, 100);
+  constructor(lite = false) {
+    const segments = lite ? 50 : 100;
+    const geometry = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
     geometry.rotateX(-Math.PI / 2);
     const pos = geometry.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -49,7 +50,7 @@ export class Terrain {
       colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geometry.computeVertexNormals();
-    const texture=terrainTexture();this.mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, map: texture, bumpMap:texture, bumpScale:.12, roughness: 1 }));
-    this.mesh.receiveShadow = true; this.mesh.name = 'Alpine terrain';
+    const texture=terrainTexture();this.mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, map: texture, bumpMap:lite ? undefined : texture, bumpScale:.12, roughness: 1 }));
+    this.mesh.receiveShadow = !lite; this.mesh.name = 'Alpine terrain';
   }
 }

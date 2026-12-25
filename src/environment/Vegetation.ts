@@ -34,9 +34,9 @@ export class Vegetation {
   private chunks: { group: THREE.Group; x: number; z: number }[] = [];
   private grassMaterial: THREE.MeshStandardMaterial;
   private time = 0;
-  constructor(quality: 'low' | 'medium' | 'high' = 'medium') {
+  constructor(quality: 'low' | 'medium' | 'high' = 'medium', lite = false) {
     const rand = random(7421), trees: Tree[] = [];
-    const count = quality === 'low' ? 320 : quality === 'high' ? 1200 : 650;
+    const count = lite ? 140 : quality === 'low' ? 320 : quality === 'high' ? 1200 : 650;
     for (let i = 0; i < count; i++) {
       const x = (rand() - .5) * 235, z = (rand() - .5) * 260 - 10;
       if (Math.abs(x - riverX(z)) < riverWidth(z) + 6 || (x > 17 && x < 53 && z > -49 && z < 6) || (x > 15 && x < 32 && z > 18 && z < 36)) continue;
@@ -47,33 +47,35 @@ export class Vegetation {
       const palette = type === 2 ? ['#3a7143','#527d43','#668b46'] : ['#244c3b','#2d6245','#3e744c','#477d50','#2c5b42'];
       trees.push({ x,z,scale,rotation:rand()*Math.PI*2,color:color.set(palette[Math.floor(rand()*palette.length)]).clone(),type });
     }
-    const geometries = [pineGeometry(11,4), pineGeometry(29,3), broadGeometry()];
-    const trunkGeometry = new THREE.CylinderGeometry(.11,.18,1.5,5);
+    const geometries = lite ? [pineGeometry(11,2), pineGeometry(29,2), broadGeometry()] : [pineGeometry(11,4), pineGeometry(29,3), broadGeometry()];
+    const trunkGeometry = new THREE.CylinderGeometry(.11,.18,1.5,lite ? 3 : 5);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#61513c', roughness: 1 });
     const materials = geometries.map(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: false }));
     const dummy = new THREE.Object3D();
     for (let cx = -1; cx <= 1; cx += 2) for (let cz = -1; cz <= 1; cz += 2) {
       const chunk = new THREE.Group(); const list = trees.filter(t => Math.sign(t.x) === cx && Math.sign(t.z + 10) === cz);
-      const trunks = new THREE.InstancedMesh(trunkGeometry,trunkMaterial,list.length); trunks.castShadow = true;
+      const trunks = new THREE.InstancedMesh(trunkGeometry,trunkMaterial,list.length); trunks.castShadow = !lite;
       list.forEach((t,i) => { dummy.position.set(t.x,heightAt(t.x,t.z)+.7*t.scale,t.z); dummy.scale.setScalar(t.scale); dummy.rotation.set(0,t.rotation,0); dummy.updateMatrix(); trunks.setMatrixAt(i,dummy.matrix); });
       chunk.add(trunks);
       for (let type = 0; type < 3; type++) {
         const subset = list.filter(t => t.type === type);
         if (!subset.length) continue;
-        const mesh = new THREE.InstancedMesh(geometries[type],materials[type],subset.length); mesh.castShadow = true; mesh.receiveShadow = true;
+        const mesh = new THREE.InstancedMesh(geometries[type],materials[type],subset.length); mesh.castShadow = !lite; mesh.receiveShadow = !lite;
         subset.forEach((t,i) => { dummy.position.set(t.x,heightAt(t.x,t.z),t.z); dummy.scale.set(t.scale,t.scale*(.85+rand()*.3),t.scale); dummy.rotation.set(0,t.rotation,0); dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix); mesh.setColorAt(i,t.color); });
         chunk.add(mesh);
       }
       this.chunks.push({group:chunk,x:cx*60,z:cz*65-10}); this.group.add(chunk);
     }
-    const grassCount = quality === 'low' ? 900 : quality === 'high' ? 5000 : 2200;
+    const grassCount = lite ? 180 : quality === 'low' ? 900 : quality === 'high' ? 5000 : 2200;
     this.grassMaterial = new THREE.MeshStandardMaterial({ color:'#7b9852', roughness:1, side:THREE.DoubleSide });
-    this.grassMaterial.onBeforeCompile = shader => {
-      shader.uniforms.uWind = { value: 0 };
-      shader.vertexShader = `uniform float uWind;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.x += sin(uWind * 1.3 + position.z * 4.0 + instanceMatrix[3].x) * position.y * 0.16;`);
-      this.grassMaterial.userData.shader = shader;
-    };
-    const grass = new THREE.InstancedMesh(grassGeometry(),this.grassMaterial,grassCount); grass.receiveShadow = true;
+    if (!lite) {
+      this.grassMaterial.onBeforeCompile = shader => {
+        shader.uniforms.uWind = { value: 0 };
+        shader.vertexShader = `uniform float uWind;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.x += sin(uWind * 1.3 + position.z * 4.0 + instanceMatrix[3].x) * position.y * 0.16;`);
+        this.grassMaterial.userData.shader = shader;
+      };
+    }
+    const grass = new THREE.InstancedMesh(grassGeometry(),this.grassMaterial,grassCount); grass.receiveShadow = !lite;
     let n = 0;
     while (n < grassCount) {
       const x = (rand()-.5)*170, z = (rand()-.5)*180;
@@ -84,23 +86,25 @@ export class Vegetation {
       grass.setColorAt(n,color.setHSL(.23+rand()*.06,.25+rand()*.2,.28+rand()*.2)); n++;
     }
     this.group.add(grass);
-    this.addRocks(rand); this.addBushes(rand);
+    this.addRocks(rand, lite); this.addBushes(rand, lite);
   }
-  private addRocks(rand: () => number) {
-    const raw = new THREE.IcosahedronGeometry(1,1);raw.deleteAttribute('normal');raw.deleteAttribute('uv');const geo=mergeVertices(raw);geo.computeVertexNormals();raw.dispose();const mat = new THREE.MeshStandardMaterial({color:'#84908a',roughness:1,flatShading:false});
-    const rocks = new THREE.InstancedMesh(geo,mat,90); rocks.castShadow = false; rocks.receiveShadow = true;
+  private addRocks(rand: () => number, lite: boolean) {
+    const raw = new THREE.IcosahedronGeometry(1,lite ? 0 : 1);raw.deleteAttribute('normal');raw.deleteAttribute('uv');const geo=mergeVertices(raw);geo.computeVertexNormals();raw.dispose();const mat = new THREE.MeshStandardMaterial({color:'#84908a',roughness:1,flatShading:false});
+    const rockCount = lite ? 24 : 90;
+    const rocks = new THREE.InstancedMesh(geo,mat,rockCount); rocks.castShadow = false; rocks.receiveShadow = !lite;
     const o = new THREE.Object3D();
-    for (let i=0;i<90;i++) {
+    for (let i=0;i<rockCount;i++) {
       const z = (rand()-.5)*240, side = rand()>.5?1:-1, x = riverX(z)+side*(riverWidth(z)+1.5+rand()*5), s = .5+rand()*2.5;
       o.position.set(x,heightAt(x,z)+s*.2,z); o.scale.set(s*1.4,s*.7,s); o.rotation.set(rand(),rand()*6.28,rand()); o.updateMatrix(); rocks.setMatrixAt(i,o.matrix); rocks.setColorAt(i,color.setHSL(.14,.05,.35+rand()*.25));
     }
     this.group.add(rocks);
   }
-  private addBushes(rand: () => number) {
-    const geo = new THREE.IcosahedronGeometry(1,1), mat = new THREE.MeshStandardMaterial({color:'#537f42',roughness:1,flatShading:true});
-    const bushes = new THREE.InstancedMesh(geo,mat,180); bushes.receiveShadow=true;
+  private addBushes(rand: () => number, lite: boolean) {
+    const geo = new THREE.IcosahedronGeometry(1,lite ? 0 : 1), mat = new THREE.MeshStandardMaterial({color:'#537f42',roughness:1,flatShading:true});
+    const bushCount = lite ? 30 : 180;
+    const bushes = new THREE.InstancedMesh(geo,mat,bushCount); bushes.receiveShadow=!lite;
     const o = new THREE.Object3D();
-    for(let i=0;i<180;i++) { const x=(rand()-.5)*160,z=(rand()-.5)*200; if(Math.abs(x-riverX(z))<riverWidth(z)+3) {i--;continue;} const s=.4+rand()*.8; o.position.set(x,heightAt(x,z)+s*.4,z); o.scale.set(s*1.4,s*.7,s); o.rotation.set(0,rand()*6.28,0); o.updateMatrix(); bushes.setMatrixAt(i,o.matrix); }
+    for(let i=0;i<bushCount;i++) { const x=(rand()-.5)*160,z=(rand()-.5)*200; if(Math.abs(x-riverX(z))<riverWidth(z)+3) {i--;continue;} const s=.4+rand()*.8; o.position.set(x,heightAt(x,z)+s*.4,z); o.scale.set(s*1.4,s*.7,s); o.rotation.set(0,rand()*6.28,0); o.updateMatrix(); bushes.setMatrixAt(i,o.matrix); }
     this.group.add(bushes);
   }
   update(dt: number, camera: THREE.Vector3) {
