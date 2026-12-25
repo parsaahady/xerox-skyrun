@@ -1,11 +1,12 @@
 import { clamp } from '../game/math';
+import { HandController } from './HandControl';
+import { SENSITIVITY_GAIN } from './TrackingTypes';
+import type { ControlOutput, HandData, HandLabel, PosePoint, Sensitivity } from './TrackingTypes';
+export type { ControlOutput, HandData, HandLabel, PosePoint, Sensitivity } from './TrackingTypes';
+export { SENSITIVITY_GAIN } from './TrackingTypes';
 
-export type ControlMode = 'body' | 'hand';
-export type Sensitivity = 'low' | 'medium' | 'high';
-export interface PosePoint { x: number; y: number; z?: number; visibility?: number; }
-export const STEERING_CONFIG = { deadZone: .08, maxSteering: .35, smoothing: .14, graceMs: 500, neutralAfterMs: 1000, calibrationMs: 700 };
-export const SENSITIVITY_GAIN: Record<Sensitivity, number> = { low: .75, medium: 1, high: 1.25 };
-const visible = (p?: PosePoint) => !!p && (p.visibility ?? 1) > .25;
+export const STEERING_CONFIG = { deadZone: .07, maxSteering: .35, smoothing: .14, graceMs: 500, neutralAfterMs: 1000, calibrationMs: 700, directionTestMs: 250, directionThreshold: .18 };
+const visible = (p?: PosePoint) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && (p.visibility ?? 1) > .25;
 
 export function bodyCenter(points: PosePoint[]): { x: number; y: number; shoulderWidth: number } | null {
   const l = points[11], r = points[12];
@@ -15,62 +16,63 @@ export function bodyCenter(points: PosePoint[]): { x: number; y: number; shoulde
   const hips = visible(lh) && visible(rh);
   return { x: hips ? (l.x + r.x + lh.x + rh.x) / 4 : (l.x + r.x) / 2, y: hips ? (l.y + r.y + lh.y + rh.y) / 4 : (l.y + r.y) / 2, shoulderWidth };
 }
-export function controlPoint(points: PosePoint[], mode: ControlMode) {
-  const body = bodyCenter(points);
-  if (!body) return null;
-  if (mode === 'body') return body;
-  const wrist = points[16];
-  return visible(wrist) ? { x: wrist.x, y: wrist.y, shoulderWidth: body.shoulderWidth } : null;
-}
-export function normalizedSteering(current: number, neutral: number, shoulderWidth: number, sensitivity: Sensitivity = 'medium') {
-  const delta = (current - neutral) / Math.max(.06, shoulderWidth);
+export function normalizedSteering(current: number, neutral: number, shoulderWidth: number, sensitivity: Sensitivity = 'medium', invert = false) {
+  const delta = (current - neutral) / Math.max(.06, shoulderWidth) * (invert ? -1 : 1);
   const magnitude = Math.abs(delta);
-  if (magnitude <= STEERING_CONFIG.deadZone) return 0;
+  if (magnitude <= STEERING_CONFIG.deadZone + 1e-9) return 0;
+  if (magnitude >= STEERING_CONFIG.deadZone + (STEERING_CONFIG.maxSteering - STEERING_CONFIG.deadZone) / SENSITIVITY_GAIN[sensitivity] - 1e-9) return Math.sign(delta);
   return clamp(Math.sign(delta) * (magnitude - STEERING_CONFIG.deadZone) / (STEERING_CONFIG.maxSteering - STEERING_CONFIG.deadZone) * SENSITIVITY_GAIN[sensitivity], -1, 1);
 }
 
+export type CalibrationStage = 'neutral' | 'left' | 'right' | 'done';
 export class SteeringController {
-  mode: ControlMode = 'body';
-  sensitivity: Sensitivity = 'medium';
+  sensitivity: Sensitivity = 'medium'; smoothing = STEERING_CONFIG.smoothing; invert = false;
   neutral: { x: number; shoulderWidth: number } | null = null;
-  value = 0;
-  calibrating = false;
-  progress = 0;
-  private samples: { x: number; width: number }[] = [];
-  private started = 0;
-  private lastSeen = 0;
-  beginCalibration() { this.calibrating = true; this.progress = 0; this.samples = []; this.started = 0; this.neutral = null; this.value = 0; }
-  setMode(mode: ControlMode) { if (this.mode === mode) return; this.mode = mode; this.beginCalibration(); }
-  calibrateNow(points: PosePoint[]) { const p = controlPoint(points, this.mode); if (!p) return false; this.neutral = { x: p.x, shoulderWidth: p.shoulderWidth }; this.calibrating = false; this.progress = 1; this.value = 0; return true; }
-  update(points: PosePoint[], now: number, dt: number) {
-    const p = controlPoint(points, this.mode);
-    if (p) this.lastSeen = now;
+  value = 0; bodyValid = false; calibrating = false; progress = 0; stage: CalibrationStage = 'neutral'; leftTest = false; rightTest = false;
+  readonly hand = new HandController();
+  private samples: { x: number; width: number }[] = []; private started = -1; private lastSeen = -1; private testStarted = -1; private lastTest = 0;
+  beginCalibration(preference: HandLabel | 'auto' = 'auto') { this.calibrating = true; this.progress = 0; this.stage = 'neutral'; this.leftTest = false; this.rightTest = false; this.samples = []; this.started = -1; this.testStarted = -1; this.lastTest = 0; this.neutral = null; this.value = 0; this.hand.beginCalibration(preference); }
+  chooseHand(label: HandLabel | 'auto') { this.hand.choose(label); if (this.stage !== 'neutral') { this.stage = 'neutral'; this.leftTest = false; this.rightTest = false; this.calibrating = true; this.progress = 0; this.samples = []; this.started = -1; this.testStarted = -1; } }
+  calibrateNow(points: PosePoint[], hands: HandData[] = []) { const p = bodyCenter(points); if (!p) return false; this.neutral = { x: p.x, shoulderWidth: p.shoulderWidth }; this.value = 0; this.hand.calibrateNow(hands); this.stage = 'left'; this.progress = 0; return true; }
+  keyboardCalibration() { this.neutral = { x: .5, shoulderWidth: .2 }; this.value = 0; this.hand.calibrating = false; this.hand.progress = 1; this.calibrating = false; this.stage = 'done'; this.leftTest = true; this.rightTest = true; this.progress = 1; }
+  update(points: PosePoint[], hands: HandData[], now: number, dt: number): ControlOutput {
+    const p = bodyCenter(points); this.bodyValid = !!p; if (p) this.lastSeen = now;
     if (this.calibrating) {
-      if (!p) { this.started = 0; this.samples = []; this.progress = 0; return 0; }
-      if (this.samples.length) {
-        const prev = this.samples[this.samples.length - 1];
-        if (Math.abs(p.x - prev.x) > .035) { this.started = 0; this.samples = []; this.progress = 0; return 0; }
+      this.hand.update(hands, now, dt);
+      if (this.stage === 'neutral') {
+        if (!p || !this.hand.valid) { this.started = -1; this.samples = []; this.progress = 0; return this.output(); }
+        if (this.samples.length && Math.abs(p.x - this.samples[this.samples.length - 1].x) > .035) { this.started = -1; this.samples = []; this.progress = 0; }
+        if (this.started < 0) this.started = now;
+        this.samples.push({ x: p.x, width: p.shoulderWidth });
+        this.progress = clamp((now - this.started) / STEERING_CONFIG.calibrationMs, 0, 1) * .34;
+        if (this.progress >= .34 && this.hand.neutral) { const n = this.samples.length; this.neutral = { x: this.samples.reduce((s, v) => s + v.x, 0) / n, shoulderWidth: this.samples.reduce((s, v) => s + v.width, 0) / n }; this.stage = 'left'; this.testStarted = -1; this.progress = .34; }
+        return this.output();
       }
-      if (!this.started) this.started = now;
-      this.samples.push({ x: p.x, width: p.shoulderWidth });
-      this.progress = clamp((now - this.started) / STEERING_CONFIG.calibrationMs, 0, 1);
-      if (this.progress >= 1) {
-        const n = this.samples.length;
-        this.neutral = { x: this.samples.reduce((s, v) => s + v.x, 0) / n, shoulderWidth: this.samples.reduce((s, v) => s + v.width, 0) / n };
-        this.calibrating = false;
-      }
-      return 0;
+      if (this.neutral && p) {
+        const direction = normalizedSteering(p.x, this.neutral.x, this.neutral.shoulderWidth, this.sensitivity, false);
+        this.value = direction;
+        const sign = this.stage === 'left' ? -1 : 1;
+        if (direction * sign >= STEERING_CONFIG.directionThreshold) { if (this.testStarted < 0) this.testStarted = now; if (now - this.testStarted >= STEERING_CONFIG.directionTestMs) { if (this.stage === 'left') { this.leftTest = true; this.stage = 'right'; this.testStarted = -1; this.progress = .67; } else { this.rightTest = true; this.stage = 'done'; this.calibrating = false; this.progress = 1; this.value = 0; } } }
+        else this.testStarted = -1;
+        if (this.stage !== 'done') this.progress = (this.stage === 'left' ? .34 : .67) + clamp((this.testStarted >= 0 ? now - this.testStarted : 0) / STEERING_CONFIG.directionTestMs, 0, 1) * .33;
+        this.lastTest = direction;
+      } else { this.value = 0; this.testStarted = -1; }
+      return this.output();
     }
-    if (!this.neutral) return 0;
+    this.hand.update(hands, now, dt);
+    if (!this.neutral) { this.value = 0; return this.output(); }
     const lost = now - this.lastSeen;
     let target = 0;
-    if (p) target = normalizedSteering(p.x, this.neutral.x, this.neutral.shoulderWidth, this.sensitivity);
+    if (p) target = normalizedSteering(p.x, this.neutral.x, this.neutral.shoulderWidth, this.sensitivity, this.invert);
     else if (lost < STEERING_CONFIG.graceMs) target = this.value;
     else if (lost < STEERING_CONFIG.neutralAfterMs) target = 0;
-    else { this.value = 0; return 0; }
-    const alpha = 1 - Math.exp(-dt / STEERING_CONFIG.smoothing);
-    this.value += (target - this.value) * alpha;
-    return this.value;
+    else { this.value = 0; return this.output(); }
+    const alpha = 1 - Math.exp(-dt / this.smoothing); this.value += (target - this.value) * alpha;
+    if (Math.abs(this.value) < .005) this.value = 0;
+    return this.output();
   }
-  reset() { this.neutral = null; this.calibrating = false; this.progress = 0; this.value = 0; this.samples = []; this.started = 0; this.lastSeen = 0; }
+  private output(): ControlOutput { return { steering: this.value, verticalInput: this.hand.value, turbo: this.hand.turbo, trackingValid: this.bodyValid || this.hand.valid }; }
+  get control(): ControlOutput { return this.output(); }
+  get testDirection() { return this.lastTest; }
+  reset() { this.neutral = null; this.calibrating = false; this.progress = 0; this.stage = 'neutral'; this.value = 0; this.bodyValid = false; this.leftTest = false; this.rightTest = false; this.samples = []; this.started = -1; this.lastSeen = -1; this.testStarted = -1; this.lastTest = 0; this.hand.reset(); }
 }

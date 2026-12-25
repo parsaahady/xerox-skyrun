@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A lightweight, local body-controlled arcade quadcopter race.",
+  "description": "A lightweight, local body-and-hand controlled arcade quadcopter race.",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",

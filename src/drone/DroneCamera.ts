@@ -17,7 +17,7 @@ export class DroneCamera {
       this.desired.copy(flight.position).add(new THREE.Vector3(0, 3.8, 9.5));
       this.camera.position.lerp(this.desired, 1 - Math.exp(-dt * 6));
       const target = this.desired.copy(flight.position).add(new THREE.Vector3(0, 1.3, -13));
-      this.look.lerp(target, 1 - Math.exp(-dt * 8)); this.camera.lookAt(this.look); this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 55, 3, dt);
+      this.look.lerp(target, 1 - Math.exp(-dt * 8)); this.camera.lookAt(this.look); this.camera.fov = THREE.MathUtils.damp(this.camera.fov, flight.turbo ? 63 : 55, 3, dt);
     }
     this.camera.rotation.z = menu ? 0 : flight.roll * .12; this.camera.updateProjectionMatrix();
   }
