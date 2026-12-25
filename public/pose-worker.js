@@ -4,7 +4,7 @@ const delegates = { pose: 'CPU', hand: 'CPU' };
 const requested = { pose: 'CPU', hand: 'CPU' };
 const notes = { pose: '', hand: '' };
 const labels = value => /left/i.test(value) ? 'Left' : /right/i.test(value) ? 'Right' : null;
-const poseOptions = delegate => ({ baseOptions: { modelAssetPath: paths.posePath, delegate }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5, outputSegmentationMasks: false });
+const poseOptions = delegate => ({ baseOptions: { modelAssetPath: paths.posePath, delegate }, runningMode: 'VIDEO', numPoses: paths.numPoses || 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5, outputSegmentationMasks: false });
 const handOptions = delegate => ({ baseOptions: { modelAssetPath: paths.handPath, delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5 });
 const errorText = error => error instanceof Error ? error.message : String(error);
 function probeGpu() {
@@ -59,7 +59,7 @@ self.onmessage = async event => {
       }
       data.bitmap.close();
       const extra = backend();
-      if (model === 'pose') { self.postMessage({ type: 'result', model, landmarks: result?.landmarks[0] ?? [], latency: performance.now() - start, time: data.timestamp, ...extra }); result?.close(); }
+      if (model === 'pose') { const poses = result?.landmarks ?? []; self.postMessage({ type: 'result', model, landmarks: poses[0] ?? [], poses, latency: performance.now() - start, time: data.timestamp, ...extra }); result?.close(); }
       else self.postMessage({ type: 'result', model, hands: result ? handData(result) : [], latency: performance.now() - start, time: data.timestamp, ...extra });
     } else if (data.type === 'close') { pose?.close(); hand?.close(); self.close(); }
   } catch (error) { data.bitmap?.close(); self.postMessage({ type: 'error', model: data.model, message: error instanceof Error ? error.message : String(error) }); }

@@ -7,6 +7,7 @@ export interface DebugStats {
   poseCapturedAt: number; poseReceivedAt: number; handCapturedAt: number; handReceivedAt: number;
   renderFps: number; loopFps: number; pixelRatio: number; phase: string; tracking: boolean; worker: boolean;
   lite: boolean; shadows: boolean; quality: string; renderCap: number;
+  playerLock: { state: string; detected: number; shoulderWidth: number; takeovers: number };
   delegates: { pose: string; hand: string };
   delegateMode: string;
   requestedDelegates: { pose: string; hand: string };
@@ -56,6 +57,7 @@ export class DebugOverlay {
       `INPUT AGE  ${f(s.inputAge)} ms  source ${s.inputSource}`,
       `RENDER  ${f(s.renderFps)} fps  loop ${f(s.loopFps)} fps  pixelRatio ${f(s.pixelRatio, 2)}  cap ${s.lite ? s.renderCap : 'rAF'}`,
       `MODE  lite ${s.lite ? 'ON' : 'OFF'}  shadows ${s.shadows ? 'ON' : 'OFF'}  quality ${s.quality}  tracking ${s.tracking ? 'ON' : 'OFF'}  worker ${s.worker ? 'yes' : 'no'}`,
+      `PLAYER  lock ${s.playerLock.state}  detected ${s.playerLock.detected}  shoulder ${f(s.playerLock.shoulderWidth, 3)}  takeovers ${s.playerLock.takeovers}`,
       `DELEGATES  mode ${s.delegateMode}  requested pose ${s.requestedDelegates.pose} / hand ${s.requestedDelegates.hand}  active pose ${s.delegates.pose} / hand ${s.delegates.hand}${softwareGl ? '  [SOFTWARE GL]' : ''}`,
       `GL PROBE  ${s.gpuProbe.scope}  available ${s.gpuProbe.available ? 'yes' : 'no'}  software ${s.gpuProbe.software ? 'yes' : 'no'}  renderer "${gpuName}"  vendor "${s.gpuProbe.vendor || 'unknown'}"`,
       `BACKEND NOTES  pose ${note(s.backendNotes.pose)}  hand ${note(s.backendNotes.hand)}`,

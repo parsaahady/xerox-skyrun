@@ -14,6 +14,16 @@ export const TUNING = {
   },
   flight: { lateralVelocityTau: .07, verticalVelocityTau: .07, rollRate: 12, pitchRate: 10 },
   camera: { positionRate: 14, lookRate: 16, fovRate: 6 },
+  playerLock: {
+    maxPoses: 3,
+    minScaleRatio: .65,
+    maxScaleRatio: 1.55,
+    positionTolerance: 1.2,
+    minPositionTolerance: .1,
+    lostReleaseMs: 2200,
+    stableMs: 800,
+    profileAlpha: .08,
+  },
 };
 
 export const HAND_TARGET_FPS_LITE = 5;
