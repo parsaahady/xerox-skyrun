@@ -13,5 +13,5 @@ export const TUNING = {
     oneEuro: { bodyBeta: .45, handBeta: .45, derivativeCutoffHz: 1 },
   },
   flight: { lateralVelocityTau: .07, verticalVelocityTau: .07, rollRate: 12, pitchRate: 10 },
-  camera: { positionRate: 6, lookRate: 8, fovRate: 3 },
+  camera: { positionRate: 14, lookRate: 16, fovRate: 6 },
 };
