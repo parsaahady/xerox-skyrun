@@ -4,24 +4,26 @@ XEROX SKYRUN is the existing lightweight Three.js 0.180.0 / TypeScript 5.9.3 / V
 
 ## Runtime
 
-- `src/game/Game.ts`: `menu`, `calibration`, `countdown`, `race`, `finished`; shared input, timer, recovery, fullscreen, sidebar collapse and modal lifecycle. It observes `#main-view` with `ResizeObserver` and updates renderer drawing buffer plus camera aspect/projection.
-- `src/game/Renderer.ts`: WebGL 2, capped/adaptive pixel ratio, quality presets and cached shadows.
-- `src/game/Scene.ts`, `World.ts`: existing terrain, vegetation, water, village, lighting and birds.
-- `src/drone/FlightController.ts`: automatic forward 8 m/s, turbo 12 m/s by default, body lateral steering, selected-hand altitude, limits and safe checkpoint recovery.
-- `src/drone/DroneCamera.ts`: third-person follow camera; FOV 55 normal, 63 turbo.
+- `src/game/Game.ts`: `menu`, `calibration`, `countdown`, `race`, `finished`; shared input, timer, recovery, fullscreen, sidebar collapse and modal lifecycle. It observes `#main-view` with `ResizeObserver` and updates renderer drawing buffer plus camera aspect/projection. URL launch flags are parsed in `src/game/LaunchOptions.ts` (`?lite=1`, `?delegate=cpu|gpu`). In lite mode the simulation/input loop stays on rAF while `renderer.render` is capped at 30 fps and counted separately from loop FPS.
+- `src/game/Renderer.ts`: WebGL 2, capped/adaptive pixel ratio, quality presets and cached shadows. `?lite=1` forces low quality, antialiasing off, shadows off and pixel ratio `min(dpr, .7)` with adaptive multiplier floor `.5`.
+- `src/game/Scene.ts`, `World.ts`: terrain, vegetation, water, village, lighting and birds; lite variants reduce terrain/river segments and vegetation/water detail (no waterfall/bump).
+- `src/game/Tuning.ts`, `Smoothing.ts`: single source of truth for input/physics/camera tuning and the shared One Euro input filter and 90% step-response calculations.
+- `src/drone/FlightController.ts`: automatic forward 8 m/s, turbo 12 m/s by default, body lateral steering, selected-hand altitude, limits and safe checkpoint recovery; lateral/vertical response constants come from `Tuning.ts`.
+- `src/drone/DroneCamera.ts`: third-person follow camera; FOV 55 normal, 63 turbo; follow/look/FOV rates come from `Tuning.ts`.
 - `src/gameplay/RaceCourse.ts`: sampled path, 10 ordered rings, separate finish, altitude reference and configurable speed/altitude constants.
 - `src/gameplay/Checkpoints.ts`, `RingGate.ts`: previous-to-current plane intersection, inside-radius test and exact-once scoring.
 - `src/gameplay/RaceState.ts`: monotonic timer, exact score formula and result.
-- `src/hand/PoseTracker.ts`: shared camera, 640×480 mirrored letterbox input, independent 12–15 FPS scheduling for Pose and GestureRecognizer; classic worker and main-thread fallback; GPU compatibility probe and CPU fallback.
-- `src/hand/Steering.ts`: shoulders 11/12 and hips 23/24, shoulder fallback, 7% dead zone, maximum 1, smoothing and calibration direction tests.
-- `src/hand/HandControl.ts`: one selected hand, stable wrist/MCP palm center, 5% dead zone, neutral altitude hold, confidence and `Closed_Fist` hysteresis.
+- `src/hand/PoseTracker.ts`: shared camera, 320×240 mirrored letterboxed inference input, Pose 12–15 FPS and GestureRecognizer ~5 FPS independent scheduling; classic worker and main-thread fallback; requested/active delegate tracking with GPU probe, CPU fallback and backend notes. `src/hand/Delegate.ts` holds the shared delegate policy.
+- `src/hand/Webcam.ts`: requests 640×480 ideal, 30 fps max capture.
+- `src/hand/Steering.ts`: shoulders 11/12 and hips 23/24, shoulder fallback, 7% dead zone, maximum 1, One Euro smoothing and calibration direction tests.
+- `src/hand/HandControl.ts`: one selected hand, stable wrist/MCP palm center, 5% dead zone, neutral altitude hold, One Euro smoothing, confidence and `Closed_Fist` hysteresis.
 - `src/hand/TrackingTypes.ts`: shared output `{ steering, verticalInput, turbo, trackingValid }` and hand data types.
-- `src/ui/`: independent grid/sidebar, 4:3 contain preview, cyan landmarks/statuses, HUD, settings and illustrated instructions.
+- `src/ui/`: independent grid/sidebar, 4:3 contain preview, cyan landmarks/statuses, HUD, settings, debug overlay and illustrated instructions.
 
 ## Control invariants
 
 1. Body and hand are simultaneous; there is no exclusive mode and no right-wrist-only steering.
-2. The capture canvas is mirrored before inference, so model coordinates match the mirrored preview. The 16:9 camera is letterboxed into 640×480, preserving the full frame.
+2. The capture canvas is mirrored before inference, so model coordinates match the mirrored preview. The camera frame (normally 640×480 4:3) is letterboxed into 320×240, preserving the full frame.
 3. `trackingValid` is true when body or selected hand is valid. Body loss preserves steering briefly; hand loss zeros altitude input and turbo immediately.
 4. Hand selection is locked during calibration. If two hands are visible, the user chooses; the unselected hand cannot take over after loss.
 5. `Closed_Fist` is turbo only; it never pauses or hovers. Open/other gestures use a short 120 ms off hysteresis; loss is immediate.

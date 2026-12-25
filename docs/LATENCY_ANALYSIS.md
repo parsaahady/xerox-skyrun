@@ -1,6 +1,8 @@
 # Input latency analysis (Phase 1)
 
-Date: 2026-12-25. Scope: analysis only. No gameplay tuning, model, filter, physics or camera behaviour was changed. A measurement-only debug overlay was added (`Backquote` or `F3`).
+Date: 2026-12-25. Scope: Phase 1 analysis only. No gameplay tuning, model, filter, physics or camera behaviour was changed in Phase 1. A measurement-only debug overlay was added (`Backquote` or `F3`).
+
+> **Phase 2 update:** the throughput and responsiveness changes proposed here are implemented in commits `205c139`, `59370a2`, `039c3c7`, `31ad568`, `831b00c`, `6d94f5e` and `2596d6e`. See `docs/PHASE2_PERFORMANCE.md` for current settings, before/after 90% calculations, run instructions and the exact overlay/diagnostics fields to send. The baseline numbers in this file describe pre-Phase-2 code.
 
 ## 1. Docs verification
 
@@ -143,6 +145,8 @@ I cannot run a physical webcam or the RTX 3050 GPU here. On the target machine:
 5. Please note whether `DELEGATES` shows `GPU` or `CPU` for pose/hand, and any console warnings containing `GPU unavailable, falling back to CPU` or `Tracking worker unavailable`.
 6. While watching the overlay, have another person stand behind you and move, then have a new person try to take over; report whether steering/hand lock jumps or gets stuck.
 
-## 8. Next step
+## 8. Phase 2 status
 
-Waiting for approval before Phase 2. Planned order (biggest measured cause first, each with before/after overlay numbers and a commit): (1) fix pre-existing build-breaking dead code as a cleanup commit, (2) flight physics + camera responsiveness, (3) One Euro input smoothing + central tuning file, (4) scheduler/latest-frame cadence + worker structure, (5) HandLandmarker model swap, (6) GPU/resolution/copy optimisations, (7) dead-zone/threshold tuning if approved, (8) exhibition main-player lock + automatic takeover.
+Implemented in Phase 2 (each as a separate commit, see `docs/PHASE2_PERFORMANCE.md`): dead-code cleanup before Step 1; Step 1 `?lite=1` low-performance mode and actual-render FPS tracking; Step 2 hand inference at ~5 FPS; Step 3 640×480 capture and 320×240 inference input; Step 4 `?delegate=cpu`/`gpu` override and verifiable backend reporting; Step 5 central tuning module and One Euro input smoothing; Step 6 faster flight lateral/vertical physics; Step 7 tighter camera follow/look/FOV response.
+
+Still open for later: scheduler cadence (Phase 1 finding #9), HandLandmarker model swap, exhibition main-player lock and automatic new-player takeover without reload, and optional dead-zone/fist hysteresis tuning with approval.
