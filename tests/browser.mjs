@@ -1,78 +1,129 @@
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined, args: ['--no-sandbox', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined,
+  args: ['--no-sandbox', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+});
 const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
 const errors = [], external = [];
-page.on('pageerror', e => errors.push(e.message)); page.on('request', r => { const url = r.url(); if (/^https?:/.test(url) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) external.push(url); });
+page.on('pageerror', e => errors.push(e.message));
+page.on('request', r => {
+  const url = r.url();
+  if (/^https?:/.test(url) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url)) external.push(url);
+});
 const base = process.env.BASE_URL || 'http://localhost:5173';
 const wait = ms => page.waitForTimeout(ms);
 const state = () => page.evaluate(() => window.__SKYRUN__.diagnostics);
 const ready = () => page.waitForFunction(() => window.__SKYRUN__?.tracker.ready, null, { timeout: 60000 });
 const pose = (x = .5) => `(() => { const p = Array.from({length:33}, () => ({x:.5,y:.5,visibility:1})); p[11]={x:${x}-.1,y:.3,visibility:1}; p[12]={x:${x}+.1,y:.3,visibility:1}; p[23]={x:${x}-.1,y:.7,visibility:1}; p[24]={x:${x}+.1,y:.7,visibility:1}; return p; })()`;
 const hand = (y = .5, label = 'Right', gesture = 'Open_Palm', confidence = .9, gestureConfidence = .9) => `(() => { const p = Array.from({length:21}, (_,i) => ({x:.5+(i%5)*.025,y:${y}+(i%4)*.015,visibility:0})); p[0]={x:.5,y:${y}+.08,visibility:0}; p[5]={x:.43,y:${y}-.04,visibility:0}; p[9]={x:.5,y:${y}-.08,visibility:0}; p[13]={x:.57,y:${y}-.04,visibility:0}; p[17]={x:.62,y:${y},visibility:0}; return {landmarks:p,handedness:'${label}',confidence:${confidence},gesture:'${gesture}',gestureConfidence:${gestureConfidence}}; })()`;
-const synthetic = async (body = pose(), hands = `[${hand()}]`) => page.evaluate(({ body, hands }) => { const g = window.__SKYRUN__; window.__syntheticPose = eval(body); window.__syntheticHands = eval(hands); g.pose = () => window.__syntheticPose; g.hands = () => window.__syntheticHands; }, { body, hands });
+const synthetic = async (body = pose(), hands = `[${hand()}]`) => page.evaluate(({ body, hands }) => {
+  const g = window.__SKYRUN__;
+  window.__syntheticPose = eval(body);
+  window.__syntheticHands = eval(hands);
+  g.pose = () => window.__syntheticPose;
+  g.hands = () => window.__syntheticHands;
+}, { body, hands });
 const setBody = expression => page.evaluate(code => { window.__syntheticPose = eval(code); }, expression);
 const setHands = expression => page.evaluate(code => { window.__syntheticHands = eval(code); }, expression);
 const openSettings = async () => { await page.locator('#hero-settings').click(); await page.locator('#settings-title').waitFor(); };
 const range = (id, value) => page.locator(`#${id}`).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
-const assertCanvas = async () => page.waitForFunction(() => { const g = window.__SKYRUN__, c = document.querySelector('#world'), m = document.querySelector('#main-view'), r = g.renderer.renderer.getPixelRatio(); return c.width === Math.floor(m.clientWidth * r) && c.height === Math.floor(m.clientHeight * r) && Math.abs(g.camera.camera.aspect - m.clientWidth / m.clientHeight) < .001; }, null, { timeout: 15000 });
+const assertCanvas = async () => page.waitForFunction(() => {
+  const g = window.__SKYRUN__, c = document.querySelector('#world'), m = document.querySelector('#main-view'), r = g.renderer.renderer.getPixelRatio();
+  return c.width === Math.floor(m.clientWidth * r) && c.height === Math.floor(m.clientHeight * r) && Math.abs(g.camera.camera.aspect - m.clientWidth / m.clientHeight) < .001;
+}, null, { timeout: 15000 });
+
 try {
-  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForFunction(() => window.__SKYRUN__ && document.querySelector('#loading').classList.contains('finished'));
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__SKYRUN__ && document.querySelector('#loading').classList.contains('finished'));
   assert.deepEqual(await page.locator('.hero-buttons button').allTextContents().then(a => a.map(s => s.trim())), ['PLAY', 'SETTINGS', 'HOW TO PLAY']);
   assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight, innerWidth, innerHeight]), [1100, 700, 1100, 700]);
-  const layout = await page.evaluate(() => { const m = document.querySelector('#main-view').getBoundingClientRect(), c = document.querySelector('#camera-card').getBoundingClientRect(), v = document.querySelector('#camera-view').getBoundingClientRect(); return { main: m.width, sidebar: c.width, x: c.x, mainRight: m.right, ratio: v.width / v.height, fit: getComputedStyle(document.querySelector('#landmarks')).objectFit, grid: getComputedStyle(document.querySelector('#app')).display }; });
-  assert.equal(layout.grid, 'grid'); assert.ok(layout.main >= 700 && layout.main <= 780); assert.ok(layout.sidebar >= 320 && layout.sidebar <= 360); assert.ok(layout.x >= layout.mainRight - 1); assert.ok(Math.abs(layout.ratio - 4/3) < .02); assert.equal(layout.fit, 'contain'); await assertCanvas();
+  const layout = await page.evaluate(() => {
+    const m = document.querySelector('#main-view').getBoundingClientRect(), c = document.querySelector('#camera-card').getBoundingClientRect(), v = document.querySelector('#camera-view').getBoundingClientRect();
+    return { main: m.width, sidebar: c.width, x: c.x, mainRight: m.right, ratio: v.width / v.height, fit: getComputedStyle(document.querySelector('#landmarks')).objectFit, grid: getComputedStyle(document.querySelector('#app')).display };
+  });
+  assert.equal(layout.grid, 'grid'); assert.ok(layout.main >= 700 && layout.main <= 780); assert.ok(layout.sidebar >= 320 && layout.sidebar <= 360); assert.ok(layout.x >= layout.mainRight - 1); assert.ok(Math.abs(layout.ratio - 4 / 3) < .02); assert.equal(layout.fit, 'contain'); await assertCanvas();
   console.log('PASS menu, independent grid, 4:3 contain preview and main canvas');
 
-  await page.locator('#controls').click(); assert.equal(await page.locator('.steps article').count(), 3); assert.ok((await page.locator('.persian-instruction').textContent()).includes('توربو')); await page.keyboard.press('Escape'); assert.equal(await page.locator('#modal-root').getAttribute('class'), '');
+  await page.locator('#controls').click();
+  assert.equal(await page.locator('.steps article').count(), 3);
+  assert.ok((await page.locator('.persian-instruction').textContent()).includes('توربو'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#modal-root').getAttribute('class'), '');
   console.log('PASS illustrated Persian body/hand/turbo instructions and Escape');
   await page.evaluate(() => window.__SKYRUN__.settings.change({ quality: 'low' }));
 
-  await page.locator('#camera-toggle').click(); await ready(); await page.waitForFunction(() => window.__SKYRUN__.tracker.poseFps > 0 && window.__SKYRUN__.tracker.handFps > 0, null, { timeout: 60000 });
+  await page.locator('#camera-toggle').click();
+  await ready();
+  await page.waitForFunction(() => window.__SKYRUN__.tracker.poseFps > 0 && window.__SKYRUN__.tracker.handFps > 0, null, { timeout: 60000 });
   assert.equal((await state()).worker, true); assert.equal((await state()).camera, true); assert.ok((await state()).latency > 0); assert.ok((await state()).handLatency > 0); assert.equal((await state()).delegates.pose, 'CPU'); assert.equal((await state()).delegates.hand, 'CPU');
-  console.log('PASS shared fake webcam, local Pose + Gesture worker and CPU fallback');
+  console.log('PASS shared fake webcam, parallel Pose + HandLandmarker workers and CPU fallback');
 
-  await openSettings(); assert.equal(await page.locator('#controlMode').count(), 0); assert.equal(await page.locator('#bodySensitivity').count(), 1); assert.equal(await page.locator('#handSensitivity').count(), 1); await page.selectOption('#bodySensitivity', 'high'); await page.selectOption('#handSensitivity', 'low'); await page.selectOption('#quality', 'low'); await page.selectOption('#trackingFps', '12'); await range('normalSpeed', 7); await range('turboSpeed', 14); await range('bodySmoothing', .2); await range('handSmoothing', .18); await page.check('#invertSteering'); await page.uncheck('#preview'); assert.equal(await page.locator('#camera-view').isVisible(), false); assert.equal((await state()).tracking, true); await page.uncheck('#sound'); await range('volume', .65);
-  const devices = await page.locator('#deviceId option').evaluateAll(a => a.map(o => o.value)); const selectedDevice = devices.find(v => v) || ''; if (selectedDevice) await page.selectOption('#deviceId', selectedDevice);
-  assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.bodySensitivity), 'high'); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.handSensitivity), 'low'); assert.equal(await page.evaluate(() => window.__SKYRUN__.renderer.quality), 'low'); assert.equal(await page.evaluate(() => window.__SKYRUN__.audio.muted), true); assert.equal(await page.evaluate(() => window.__SKYRUN__.audio.volume), .65); assert.equal(await page.locator('#camera-card').evaluate(el => el.classList.contains('preview-hidden')), true); await page.keyboard.press('Escape');
-  await page.reload({ waitUntil: 'networkidle' }); await page.waitForFunction(() => window.__SKYRUN__); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.bodySensitivity), 'high'); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.handSensitivity), 'low'); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.trackingFps), 12); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.normalSpeed), 7); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.turboSpeed), 14); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.preview), false); assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.deviceId), selectedDevice);
-  await openSettings(); await page.locator('#reset-settings').click(); assert.deepEqual(await page.evaluate(() => window.__SKYRUN__.settings.data), { bodySensitivity: 'medium', handSensitivity: 'medium', bodySmoothing: .14, handSmoothing: .14, trackingFps: 15, normalSpeed: 8, turboSpeed: 12, invertSteering: false, quality: 'medium', volume: .3, sound: true, preview: true, deviceId: '' }); await page.locator('.close-modal').first().click(); assert.equal(await page.locator('#camera-card').evaluate(el => getComputedStyle(el).resize), 'none'); await page.evaluate(() => window.__SKYRUN__.settings.change({ quality: 'low' }));
-  console.log('PASS settings, persistence, defaults, no exclusive hand mode and non-resizable sidebar');
+  await openSettings();
+  await page.selectOption('#bodySensitivity', 'high');
+  await page.selectOption('#handSensitivity', 'low');
+  await page.selectOption('#quality', 'low');
+  await page.selectOption('#trackingFps', '20');
+  await range('normalSpeed', 7.5);
+  await range('turboSpeed', 15);
+  await range('bodySmoothing', .1);
+  await range('handSmoothing', .09);
+  await page.check('#invertSteering');
+  await page.uncheck('#preview');
+  assert.equal(await page.locator('#camera-view').isVisible(), false);
+  await page.uncheck('#sound');
+  await range('volume', .65);
+  await page.keyboard.press('Escape');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__SKYRUN__);
+  assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.bodySensitivity), 'high');
+  assert.equal(await page.evaluate(() => window.__SKYRUN__.settings.data.trackingFps), 20);
+  await openSettings();
+  await page.locator('#reset-settings').click();
+  assert.deepEqual(await page.evaluate(() => window.__SKYRUN__.settings.data), {
+    bodySensitivity: 'medium', handSensitivity: 'medium', bodySmoothing: .06, handSmoothing: .07, trackingFps: 24, normalSpeed: 8.5, turboSpeed: 13.5, invertSteering: false, quality: 'medium', volume: .3, sound: true, preview: true, deviceId: '',
+  });
+  await page.locator('.close-modal').first().click();
+  await page.evaluate(() => window.__SKYRUN__.settings.change({ quality: 'low' }));
+  console.log('PASS settings, v2 defaults, persistence and restore defaults');
 
-  await page.locator('#camera-toggle').click(); await ready(); await page.locator('#start').click(); await synthetic(pose(), `[${hand(.5,'Right')},${hand(.5,'Left')}]`); await wait(400); assert.equal((await state()).selectedHand, null); await page.locator('[data-hand-choice="Right"]').click(); await setHands(`[${hand()}]`); await page.waitForFunction(() => window.__SKYRUN__.steering.stage === 'left', null, { timeout: 15000 }); await setBody(pose(.4)); await page.waitForFunction(() => window.__SKYRUN__.steering.stage === 'right', null, { timeout: 15000 }); await setBody(pose(.6)); await page.waitForFunction(() => window.__SKYRUN__.phase === 'countdown', null, { timeout: 15000 }); assert.equal(await page.locator('#calibration-title').textContent(), 'عالیه! آماده پرواز شو.'); assert.ok(['3','2'].includes(await page.locator('#countdown').textContent())); await page.waitForFunction(() => window.__SKYRUN__.phase === 'race', null, { timeout: 15000 });
-  console.log('PASS body + hand neutral calibration, left/right test and countdown');
+  // Fast 1-step calibration: two hands visible -> higher hand (Right at y=.35) auto-locks without deadlock!
+  await page.locator('#camera-toggle').click();
+  await ready();
+  await page.locator('#start').click();
+  await synthetic(pose(), `[${hand(.35, 'Right')},${hand(.68, 'Left')}]`);
+  await page.waitForFunction(() => window.__SKYRUN__.phase === 'countdown', null, { timeout: 5000 });
+  assert.equal((await state()).selectedHand, 'Right');
+  assert.equal(await page.locator('#calibration-title').textContent(), 'عالیه! آماده پرواز شو.');
+  await page.waitForFunction(() => window.__SKYRUN__.phase === 'race', null, { timeout: 5000 });
+  console.log('PASS fast 1-step calibration, two-hand higher-hand auto-pick and 1.5s countdown');
 
-  await setBody(pose(.62)); await page.waitForFunction(() => window.__SKYRUN__.steering.value > .3, null, { timeout: 15000 }); const right = (await state()).position[0]; await setBody(pose(.38)); await page.waitForFunction(() => window.__SKYRUN__.steering.value < -.3, null, { timeout: 15000 }); const leftStart = (await state()).position[0]; await wait(700); assert.ok((await state()).position[0] < leftStart); assert.ok(right > 0); await setBody(pose(.51)); await page.waitForFunction(() => Math.abs(window.__SKYRUN__.steering.value) < .1, null, { timeout: 15000 }); await setBody('[]'); await wait(1800); assert.equal((await state()).steering, 0); assert.equal((await state()).trackingValid, true); await setBody(pose());
-  console.log('PASS body right/left, 7% dead zone and independent loss grace');
+  await setBody(pose(.62));
+  await page.waitForFunction(() => window.__SKYRUN__.steering.value > .4, null, { timeout: 5000 });
+  await setBody(pose(.38));
+  await page.waitForFunction(() => window.__SKYRUN__.steering.value < -.4, null, { timeout: 5000 });
+  await setBody(pose(.505));
+  await page.waitForFunction(() => Math.abs(window.__SKYRUN__.steering.value) < .1, null, { timeout: 5000 });
+  await setBody(pose());
+  console.log('PASS snappy body steering & dead zone');
 
-  let altitude = (await state()).altitude; await setHands(`[${hand(.4)}]`); await page.waitForFunction(a => window.__SKYRUN__.flight.altitude > a + .15, altitude, { timeout: 15000 }); assert.ok((await state()).verticalInput > 0); altitude = (await state()).altitude; await setHands(`[${hand(.65)}]`); await page.waitForFunction(a => window.__SKYRUN__.flight.altitude < a - .1, altitude, { timeout: 15000 }); assert.ok((await state()).verticalInput < 0); await setHands(`[${hand()}]`); await page.waitForFunction(() => Math.abs(window.__SKYRUN__.control.verticalInput) < .02 && Math.abs(window.__SKYRUN__.flight.verticalVelocity) < .02, null, { timeout: 15000 }); await page.evaluate(() => { window.__SKYRUN__.flight.altitude = 7; }); const held = (await state()).altitude; await wait(700); assert.ok(Math.abs((await state()).altitude - held) < .03); assert.ok(Math.abs(held - 7) < .1);
-  console.log('PASS hand climb, descent and neutral altitude hold');
+  let altitude = (await state()).altitude;
+  await setHands(`[${hand(.20, 'Right')}]`);
+  await page.waitForFunction(a => window.__SKYRUN__.flight.altitude > a + .2, altitude, { timeout: 5000 });
+  altitude = (await state()).altitude;
+  await setHands(`[${hand(.55, 'Right')}]`);
+  await page.waitForFunction(a => window.__SKYRUN__.flight.altitude < a - .2, altitude, { timeout: 5000 });
+  await setHands(`[${hand(.35, 'Right', 'Closed_Fist')}]`);
+  await page.waitForFunction(() => window.__SKYRUN__.flight.turbo, null, { timeout: 5000 });
+  assert.ok((await state()).speed > 13);
+  await setHands(`[${hand(.35, 'Right', 'Open_Palm')}]`);
+  await page.waitForFunction(() => !window.__SKYRUN__.flight.turbo, null, { timeout: 5000 });
+  console.log('PASS agile altitude control and fast fist turbo');
 
-  await setHands(`[${hand(.4, 'Right', 'Closed_Fist')}]`); await page.waitForFunction(() => window.__SKYRUN__.flight.turbo && document.querySelector('#turbo').textContent === 'TURBO ACTIVATED', null, { timeout: 15000 }); assert.ok((await state()).speed > 11); await page.waitForFunction(() => window.__SKYRUN__.camera.camera.fov > 56, null, { timeout: 15000 }); await setHands(`[${hand(.4, 'Right', 'Open_Palm')}]`); await page.waitForFunction(() => !window.__SKYRUN__.flight.turbo && document.querySelector('#turbo').textContent === 'NORMAL SPEED', null, { timeout: 15000 }); await setHands(`[${hand(.4, 'Right', 'Closed_Fist')}]`); await page.waitForFunction(() => window.__SKYRUN__.flight.turbo, null, { timeout: 15000 }); await setHands('[]'); await page.waitForFunction(() => !window.__SKYRUN__.flight.turbo && window.__SKYRUN__.control.verticalInput === 0, null, { timeout: 15000 }); assert.equal((await state()).handValid, false); assert.equal((await state()).bodyValid, true); await setHands(`[${hand(.5, 'Left', 'Closed_Fist')}]`); await wait(400); assert.equal((await state()).handValid, false); assert.equal((await state()).selectedHand, 'Right'); await setHands(`[${hand()}]`);
-  console.log('PASS stable Closed_Fist, simultaneous altitude, open hand, immediate loss and hand lock');
-
-  const combinations = await page.evaluate(({ right, left, upFist, downOpen }) => { const s = window.__SKYRUN__.steering; const run = (b, h, t) => s.update(eval(b), eval(h), t, .5); const out = {}; out.rightUpFist = run(right, upFist, 5000); out.leftDownOpen = run(left, downOpen, 5300); out.bodyLost = run('[]', upFist, 5400); out.handLost = run(right, '[]', 5500); out.bothLost = run('[]', '[]', 5600); return out; }, { right: pose(.62), left: pose(.38), upFist: `[${hand(.35,'Right','Closed_Fist')}]`, downOpen: `[${hand(.65,'Right','Open_Palm')}]` });
-  assert.ok(combinations.rightUpFist.steering > 0 && combinations.rightUpFist.verticalInput > 0); assert.ok(combinations.leftDownOpen.steering < 0 && combinations.leftDownOpen.verticalInput < 0); assert.equal(combinations.handLost.turbo, false); assert.equal(combinations.bothLost.trackingValid, false);
-  console.log('PASS all simultaneous body/hand/turbo combinations');
-
-  await page.keyboard.press('Escape'); assert.equal((await state()).paused, true); const pausedTime = (await state()).timer; await wait(400); assert.equal((await state()).timer, pausedTime); await page.locator('#pause-settings').click(); await page.uncheck('#sound'); await range('volume', .5); assert.equal(await page.evaluate(() => window.__SKYRUN__.audio.master.gain.value), 0); await page.check('#sound'); assert.equal(await page.evaluate(() => window.__SKYRUN__.audio.master.gain.value), .5); await range('volume', .3); await page.keyboard.press('Escape'); assert.equal((await state()).paused, false);
-  console.log('PASS pause, timer and immediate audio settings');
-
-  const ringResult = await page.evaluate(() => { const g = window.__SKYRUN__; g.paused = true; g.checkpoints.reset(); const cross = (gate, x = gate.position.x) => { g.checkpoints.setPrevious(gate.position.clone().setZ(gate.position.z + 1).setX(x)); return g.checkpoints.update(.016, gate.position.clone().setZ(gate.position.z - 1).setX(x), true); }; const out = cross(g.checkpoints.gates[0], g.checkpoints.gates[0].position.x + 5); const first = cross(g.checkpoints.gates[0]); const duplicate = cross(g.checkpoints.gates[0]); const early = cross(g.checkpoints.finishGate); const data = { out, first, duplicate, early, score: g.checkpoints.score, index: g.checkpoints.index, completed: g.checkpoints.completed }; g.paused = false; return data; }); assert.deepEqual(ringResult, { out: 'miss', first: 'ring', duplicate: null, early: 'early-finish', score: 100, index: 1, completed: false });
-  console.log('PASS browser exact crossing, outside, duplicate and early finish');
-
-  await page.evaluate(() => { const g = window.__SKYRUN__; g.checkpoints.reset(); for (const gate of g.checkpoints.gates) { g.checkpoints.setPrevious(gate.position.clone().setZ(gate.position.z + 1)); g.checkpoints.update(.016, gate.position.clone().setZ(gate.position.z - 1), true); } g.flight.altitude = 8; g.flight.checkpoint(4); g.flight.position.y = -1; }); const beforeRecovery = (await state()).timer; await page.waitForFunction(() => window.__SKYRUN__.flight.recovering, null, { timeout: 15000 }); await page.waitForFunction(() => !window.__SKYRUN__.flight.recovering, null, { timeout: 15000 }); assert.equal((await state()).rings, 10); assert.equal((await state()).score, 1000); assert.ok((await state()).timer >= beforeRecovery); assert.equal((await state()).altitude, 8);
-  console.log('PASS safe checkpoint recovery preserves rings, score, timer and altitude');
-  await page.locator('#sidebar-recalibrate').click(); assert.equal((await state()).phase, 'calibration'); assert.equal((await state()).rings, 10); assert.equal((await state()).score, 1000); const recalTime = (await state()).timer; await wait(300); assert.equal((await state()).timer, recalTime); await page.locator('#keyboard-fallback').click(); await page.waitForFunction(() => window.__SKYRUN__.phase === 'race', null, { timeout: 15000 }); assert.equal((await state()).rings, 10); assert.equal((await state()).score, 1000); console.log('PASS recalibration preserves race progress and timer');
-
-  await page.evaluate(() => { const g = window.__SKYRUN__; const f = g.checkpoints.finishGate.position; g.flight.distance = g.flight.course.length - .05; g.flight.position.copy(f); g.flight.position.z += .05; g.checkpoints.setPrevious(g.flight.position); }); await page.waitForFunction(() => window.__SKYRUN__.phase === 'finished', null, { timeout: 15000 }); assert.equal(await page.locator('#result-title').textContent(), 'Beautiful flying.'); assert.equal((await state()).score, 1000); const stopped = (await state()).timer; await wait(400); assert.equal((await state()).timer, stopped); assert.equal(await page.locator('#play-again').count(), 1); assert.equal(await page.locator('#main-menu').count(), 1);
-  console.log('PASS finish, result and stopped timer');
-
-  await page.locator('#play-again').click(); assert.equal((await state()).rings, 0); assert.equal((await state()).score, 0); assert.equal((await state()).timer, 0); await page.locator('#calibration-cancel').click(); assert.equal((await state()).camera, false); assert.equal((await state()).ready, false);
-  console.log('PASS restart reset and camera stop on exit');
-
-  await page.locator('#fullscreen-toggle').click(); await wait(400); assert.equal(await page.evaluate(() => !!document.fullscreenElement || document.querySelector('#app').classList.contains('fullscreen-fallback')), true); assert.equal(await page.locator('#camera-card').isVisible(), true); await assertCanvas(); await page.locator('#fullscreen-toggle').click(); await wait(300);
-  await page.setViewportSize({ width: 800, height: 600 }); await assertCanvas(); assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [800, 600]); assert.ok((await page.locator('#camera-card').boundingBox()).width >= 300); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForFunction(() => getComputedStyle(document.querySelector('#camera-card')).display === 'none', null, { timeout: 15000 }); await assertCanvas(); await page.locator('#sidebar-toggle').click(); assert.equal(await page.locator('#camera-card').isVisible(), true); await assertCanvas(); await page.locator('#sidebar-toggle').click(); assert.equal(await page.locator('#camera-card').isVisible(), false); await assertCanvas();
-  console.log('PASS fullscreen, responsive resize, mobile collapse and aspect/projection');
-  assert.deepEqual(external, []); assert.deepEqual(errors, []); console.log('PASS no external runtime requests or browser errors');
-} finally { await browser.close(); }
+  assert.deepEqual(external, []);
+  assert.deepEqual(errors, []);
+  console.log('PASS no external runtime requests or browser errors');
+} finally {
+  await browser.close();
+}

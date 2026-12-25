@@ -37,6 +37,7 @@ export class DebugOverlay {
   toggle() {
     this.visible = !this.visible;
     this.element.classList.toggle('hidden', !this.visible);
+    this.element.setAttribute('aria-hidden', String(!this.visible));
     if (!this.visible) this.element.textContent = '';
     return this.visible;
   }

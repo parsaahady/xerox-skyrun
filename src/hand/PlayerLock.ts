@@ -33,6 +33,7 @@ export class PlayerLock {
   takeovers = 0;
   private candidate: Candidate | null = null;
   private awaitingTakeover = false;
+  private lastVersion = -1;
 
   reset() {
     this.profile = null;
@@ -41,13 +42,19 @@ export class PlayerLock {
     this.takeovers = 0;
     this.candidate = null;
     this.awaitingTakeover = false;
+    this.lastVersion = -1;
   }
 
-  update(poses: PosePoint[][], now: number): PlayerLockResult {
+  update(poses: PosePoint[][], now: number, poseVersion?: number): PlayerLockResult {
     const config = TUNING.playerLock;
-    const candidates = poses.map(points => ({ points, sample: bodyCenter(points) })).filter((item): item is { points: PosePoint[]; sample: Sample } => !!item.sample);
+    const isFresh = poseVersion === undefined || poseVersion !== this.lastVersion;
+    if (poseVersion !== undefined) this.lastVersion = poseVersion;
+
+    const candidates = poses
+      .map(points => ({ points, sample: bodyCenter(points) }))
+      .filter((item): item is { points: PosePoint[]; sample: Sample } => !!item.sample);
     this.detected = candidates.length;
-    let result: PlayerLockResult = { pose: null, state: this.state, detected: this.detected, takeover: false };
+    const result: PlayerLockResult = { pose: null, state: this.state, detected: this.detected, takeover: false };
 
     if (this.profile) {
       const profile = this.profile;
@@ -57,15 +64,17 @@ export class PlayerLock {
         const ratio = item.sample.shoulderWidth / profile.shoulderWidth;
         if (ratio < config.minScaleRatio || ratio > config.maxScaleRatio) continue;
         if (Math.abs(item.sample.x - profile.x) > maxDistance) continue;
-        if (Math.abs(item.sample.y - profile.y) > .35) continue;
+        if (Math.abs(item.sample.y - profile.y) > .42) continue;
         const score = Math.abs(ratio - 1) * 2 + Math.abs(item.sample.x - profile.x) / Math.max(.05, profile.shoulderWidth);
         if (!best || score < best.score) best = { ...item, score };
       }
       if (best) {
-        const alpha = config.profileAlpha;
-        profile.x += (best.sample.x - profile.x) * alpha;
-        profile.y += (best.sample.y - profile.y) * alpha;
-        profile.shoulderWidth += (best.sample.shoulderWidth - profile.shoulderWidth) * alpha;
+        if (isFresh) {
+          const alpha = config.profileAlpha;
+          profile.x += (best.sample.x - profile.x) * alpha;
+          profile.y += (best.sample.y - profile.y) * alpha;
+          profile.shoulderWidth += (best.sample.shoulderWidth - profile.shoulderWidth) * alpha;
+        }
         profile.lastSeen = now;
         this.candidate = null;
         this.state = 'locked';
@@ -90,18 +99,17 @@ export class PlayerLock {
 
     const chosen = this.pickInitial(candidates);
     if (!this.awaitingTakeover) {
-      // First lock (startup or camera reset) is immediate and is not a player change.
       this.lock(chosen.sample, chosen.points, now);
       return { pose: chosen.points, state: 'locked', detected: this.detected, takeover: false };
     }
 
     const previous = this.candidate;
-    const tolerance = Math.max(.04, chosen.sample.shoulderWidth * .3);
+    const tolerance = Math.max(.06, chosen.sample.shoulderWidth * .4);
     const compatible = !!previous
       && Math.abs(chosen.sample.x - previous.x) <= tolerance
-      && Math.abs(chosen.sample.y - previous.y) <= .3
-      && chosen.sample.shoulderWidth / previous.shoulderWidth >= .75
-      && chosen.sample.shoulderWidth / previous.shoulderWidth <= 1.33;
+      && Math.abs(chosen.sample.y - previous.y) <= .35
+      && chosen.sample.shoulderWidth / previous.shoulderWidth >= .7
+      && chosen.sample.shoulderWidth / previous.shoulderWidth <= 1.45;
     if (!compatible) this.candidate = { ...chosen.sample, since: now };
     else this.candidate = previous;
     const candidate = this.candidate!;

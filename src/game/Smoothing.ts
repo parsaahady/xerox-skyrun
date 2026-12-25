@@ -1,5 +1,5 @@
 export interface OneEuroParams { tau: number; beta: number; derivativeCutoffHz: number; }
-export const ONE_EURO_MAX_CUTOFF_HZ = 30;
+export const ONE_EURO_MAX_CUTOFF_HZ = 40;
 
 const alphaFor = (cutoffHz: number, dt: number) => 1 - Math.exp(-2 * Math.PI * cutoffHz * dt);
 const clampDt = (dt: number) => dt > 0 ? Math.min(dt, .25) : 1 / 60;

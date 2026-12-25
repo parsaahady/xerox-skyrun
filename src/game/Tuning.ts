@@ -2,31 +2,49 @@
 export const TUNING = {
   input: {
     steering: {
-      deadZone: .07, maxSteering: .35, smoothing: .14, graceMs: 500, neutralAfterMs: 1000,
-      calibrationMs: 700, directionTestMs: 250, directionThreshold: .18,
+      deadZone: .045,
+      maxSteering: .32,
+      smoothing: .06,
+      graceMs: 450,
+      neutralAfterMs: 900,
+      calibrationMs: 500,
+      calibrationMoveTolerance: .085,
+      calibrationDecayRate: 1.4,
+      directionTestMs: 180,
+      directionThreshold: .18,
     },
     hand: {
-      deadZone: .05, maxMovement: .8, smoothing: .14, confidence: .5, fistOnMs: 200, fistOffMs: 120,
-      gestureConfidence: .6, neutralMs: 700,
+      deadZone: .04,
+      maxMovement: .72,
+      smoothing: .07,
+      confidence: .45,
+      fistOnMs: 90,
+      fistOffMs: 110,
+      blinkGraceMs: 140,
+      gestureConfidence: .58,
+      neutralMs: 450,
+      calibrationMoveTolerance: .08,
+      calibrationDecayRate: 1.4,
     },
-    /** One Euro adaptive smoothing: beta boosts cutoff on fast movement while base tau suppresses rest jitter. */
-    oneEuro: { bodyBeta: .45, handBeta: .45, derivativeCutoffHz: 1 },
+    /** One Euro adaptive smoothing: high beta boosts cutoff on fast movement while base tau suppresses rest jitter. */
+    oneEuro: { bodyBeta: 1.2, handBeta: 1.0, derivativeCutoffHz: 1.5, renderFollowTau: .018 },
   },
-  flight: { lateralVelocityTau: .07, verticalVelocityTau: .07, rollRate: 12, pitchRate: 10 },
-  camera: { positionRate: 14, lookRate: 16, fovRate: 6 },
+  flight: { lateralVelocityTau: .045, verticalVelocityTau: .05, rollRate: 15, pitchRate: 12, yawRate: 12 },
+  camera: { positionRate: 16, lookRate: 18, fovRate: 8 },
   playerLock: {
-    maxPoses: 3,
-    minScaleRatio: .65,
-    maxScaleRatio: 1.55,
-    positionTolerance: 1.2,
-    minPositionTolerance: .1,
-    lostReleaseMs: 2200,
-    stableMs: 800,
-    profileAlpha: .08,
+    maxPoses: 1,
+    minScaleRatio: .5,
+    maxScaleRatio: 2.0,
+    positionTolerance: 1.8,
+    minPositionTolerance: .18,
+    lostReleaseMs: 3200,
+    stableMs: 700,
+    profileAlpha: .18,
   },
 };
 
-export const HAND_TARGET_FPS_LITE = 5;
-export const clampPoseFps = (fps: number) => Math.max(12, Math.min(15, fps));
-/** Hand altitude/turbo inference is throttled only in lite mode; normal mode keeps the pose rate. */
-export const handTargetFps = (lite: boolean, poseFps: number) => lite ? HAND_TARGET_FPS_LITE : clampPoseFps(poseFps);
+export const HAND_TARGET_FPS_LITE = 8;
+export const DEFAULT_TRACKING_FPS = 24;
+export const clampPoseFps = (fps: number) => Math.max(12, Math.min(30, fps));
+/** Hand runs in its own parallel worker: up to 24 FPS normally, 8 FPS in lite mode. */
+export const handTargetFps = (lite: boolean, poseFps: number) => lite ? HAND_TARGET_FPS_LITE : Math.min(24, clampPoseFps(poseFps));
