@@ -12,6 +12,6 @@ export const TUNING = {
     /** One Euro adaptive smoothing: beta boosts cutoff on fast movement while base tau suppresses rest jitter. */
     oneEuro: { bodyBeta: .45, handBeta: .45, derivativeCutoffHz: 1 },
   },
-  flight: { lateralVelocityTau: .18, verticalVelocityTau: .16, rollRate: 7, pitchRate: 4 },
+  flight: { lateralVelocityTau: .07, verticalVelocityTau: .07, rollRate: 12, pitchRate: 10 },
   camera: { positionRate: 6, lookRate: 8, fovRate: 3 },
 };
