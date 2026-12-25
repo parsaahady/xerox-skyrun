@@ -1,3 +1,7 @@
+export const CAMERA_WIDTH = 640;
+export const CAMERA_HEIGHT = 480;
+export const CAMERA_FPS = 30;
+
 export class Webcam {
   readonly video=document.createElement('video');
   stream:MediaStream|null=null;
@@ -6,7 +10,7 @@ export class Webcam {
   async start(deviceId='') {
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS or localhost. Keyboard controls are still available.');
     const generation=++this.generation;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.deviceId=deviceId;this.cameraFps=0;this.frameTimes=[];
-    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},...(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'})},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:CAMERA_WIDTH},height:{ideal:CAMERA_HEIGHT},frameRate:{ideal:CAMERA_FPS,max:CAMERA_FPS},...(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'})},audio:false});
     if(generation!==this.generation){stream.getTracks().forEach(t=>t.stop());return;}
     this.stream=stream;this.video.srcObject=stream;await this.video.play();this.watchFrames(generation);
   }

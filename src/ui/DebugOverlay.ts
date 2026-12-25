@@ -1,6 +1,6 @@
 export interface DebugStats {
   now: number;
-  cameraFps: number; videoWidth: number; videoHeight: number;
+  cameraFps: number; videoWidth: number; videoHeight: number; inferWidth: number; inferHeight: number;
   poseInference: number; handInference: number;
   poseFps: number; handFps: number; targetFps: number; handTargetFps: number;
   poseAge: number; handAge: number; inputAge: number; inputSource: string;
@@ -58,7 +58,7 @@ export class DebugOverlay {
     const ts = (v: number) => v > 0 ? v.toFixed(0) : '—';
     this.element.textContent = [
       `DEBUG  t=${s.now.toFixed(0)} ms  phase=${s.phase}`,
-      `CAMERA  ${f(s.cameraFps)} fps  video ${s.videoWidth}×${s.videoHeight}  infer 640×480  target pose ${s.targetFps} / hand ${s.handTargetFps} fps`,
+      `CAMERA  ${f(s.cameraFps)} fps  video ${s.videoWidth}×${s.videoHeight}  infer ${s.inferWidth}×${s.inferHeight}  target pose ${s.targetFps} / hand ${s.handTargetFps} fps`,
       `INFER ms  pose ${f(s.poseInference)}  hand ${f(s.handInference)}`,
       `INFER fps  pose ${f(s.poseFps)}  hand ${f(s.handFps)}`,
       `FRAME AGE  body ${f(s.poseAge)} ms  cap ${ts(s.poseCapturedAt)}  rx ${ts(s.poseReceivedAt)}`,

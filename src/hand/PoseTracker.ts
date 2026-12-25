@@ -5,6 +5,9 @@ type Model = 'pose' | 'hand';
 type Delegate = 'GPU' | 'CPU';
 /** Hand inference is only needed for altitude and fist turbo; body pose drives steering. */
 export const HAND_TARGET_FPS = 5;
+/** Shared inference input size. A 4:3 frame matches the 640×480 camera capture without letterboxing. */
+export const POSE_INPUT_WIDTH = 320;
+export const POSE_INPUT_HEIGHT = 240;
 interface Result { type: string; model: Model; landmarks?: PosePoint[]; hands?: HandData[]; latency?: number; time?: number; delegates?: Record<Model, Delegate>; message?: string; }
 const labels = (value: string): HandLabel | null => /left/i.test(value) ? 'Left' : /right/i.test(value) ? 'Right' : null;
 const gpuAvailable = () => { try { const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); const gl = canvas.getContext('webgl2') as WebGL2RenderingContext | null; if (!gl) return false; const ext = gl.getExtension('WEBGL_debug_renderer_info'); const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : ''; gl.getExtension('WEBGL_lose_context')?.loseContext(); return !/swiftshader|llvmpipe|softpipe|software/i.test(name); } catch { return false; } };
@@ -16,7 +19,7 @@ export class PoseTracker {
   private worker: Worker | null = null; private pose: PoseLandmarker | null = null; private hand: GestureRecognizer | null = null;
   private canvas = document.createElement('canvas'); private ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
   private busy = { pose: false, hand: false }; private lastFrame = { pose: 0, hand: 0 }; private frameTime = 0; private closed = false; private failed = false; private generation = 0; private initCancel: (() => void) | null = null; private fpsTimes: Record<Model, number[]> = { pose: [], hand: [] }; private wasmPath = ''; private posePath = ''; private handPath = ''; private files: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>> | null = null;
-  constructor() { this.canvas.width = 640; this.canvas.height = 480; }
+  constructor() { this.canvas.width = POSE_INPUT_WIDTH; this.canvas.height = POSE_INPUT_HEIGHT; }
   async init() {
     if (this.ready) return;
     const generation = ++this.generation; this.closed = false;
@@ -58,8 +61,8 @@ export class PoseTracker {
   private acceptHand(hands: HandData[], latency: number, timestamp?: number, capturedAt?: number) { const now = performance.now(); this.hands = hands; this.handInference = latency; this.handCapturedAt = capturedAt ?? timestamp ?? now; this.handReceivedAt = now; this.handLatency = timestamp ? Math.max(latency, now - timestamp) : latency; this.handLastSeen = hands.length ? now : 0; this.busy.hand = false; this.recordFps('hand'); }
   private recordFps(model: Model) { const now = performance.now(), list = this.fpsTimes[model]; list.push(now); while (list.length > 1 && now - list[0] > 1500) list.shift(); const value = list.length > 1 ? (list.length - 1) * 1000 / (now - list[0]) : 0; if (model === 'pose') this.poseFps = value; else this.handFps = value; }
   private drawFrame(video: HTMLVideoElement) {
-    const w = video.videoWidth || 1280, h = video.videoHeight || 720, ratio = Math.min(640 / w, 480 / h), dw = w * ratio, dh = h * ratio;
-    this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, 640, 480); this.ctx.translate(640, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (640 - dw) / 2, (480 - dh) / 2, dw, dh); this.ctx.restore();
+    const w = video.videoWidth || 640, h = video.videoHeight || 480, ratio = Math.min(POSE_INPUT_WIDTH / w, POSE_INPUT_HEIGHT / h), dw = w * ratio, dh = h * ratio;
+    this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, POSE_INPUT_WIDTH, POSE_INPUT_HEIGHT); this.ctx.translate(POSE_INPUT_WIDTH, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (POSE_INPUT_WIDTH - dw) / 2, (POSE_INPUT_HEIGHT - dh) / 2, dw, dh); this.ctx.restore();
   }
   async update(video: HTMLVideoElement, fps = 15) {
     const now = performance.now(), poseInterval = 1000 / Math.max(12, Math.min(15, fps)), handInterval = 1000 / HAND_TARGET_FPS;
