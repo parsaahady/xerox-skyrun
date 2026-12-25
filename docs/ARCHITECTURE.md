@@ -14,16 +14,17 @@ XEROX SKYRUN is the existing lightweight Three.js 0.180.0 / TypeScript 5.9.3 / V
 - `src/gameplay/Checkpoints.ts`, `RingGate.ts`: previous-to-current plane intersection, inside-radius test and exact-once scoring.
 - `src/gameplay/RaceState.ts`: monotonic timer, exact score formula and result.
 - `src/hand/PoseTracker.ts`: shared camera, mirrored letterboxed inference input (configurable resolution), Pose and GestureRecognizer scheduling from `Tuning.ts`; hand runs at the pose rate normally and ~5 FPS only in lite mode; classic worker and main-thread fallback; requested/active delegate tracking with GPU probe, CPU fallback and backend notes. `src/hand/Delegate.ts` holds the shared delegate policy.
-- `src/hand/Webcam.ts`: requests 640×480 ideal, 30 fps max capture.
+- `src/hand/Webcam.ts`: requests the configured capture size (normal default 1280×720 16:9, lite default 640×480 4:3) at 30 fps max.
 - `src/hand/Steering.ts`: shoulders 11/12 and hips 23/24, shoulder fallback, 7% dead zone, maximum 1, One Euro smoothing and calibration direction tests.
 - `src/hand/HandControl.ts`: one selected hand, stable wrist/MCP palm center, 5% dead zone, neutral altitude hold, One Euro smoothing, confidence and `Closed_Fist` hysteresis.
+- `src/game/LaunchOptions.ts`: parses `?lite=1`, `?delegate=cpu|gpu`, `?capture=WxH` (320..1920 × 240..1080) and `?infer=WxH` (160..960 × 120..720). Normal defaults are 1280×720 capture / 640×480 inference so a player at ~2 m remains reliable; lite defaults are 640×480 capture / 320×240 inference. The tracking side labels update to the active sizes.
 - `src/hand/TrackingTypes.ts`: shared output `{ steering, verticalInput, turbo, trackingValid }` and hand data types.
 - `src/ui/`: independent grid/sidebar, 4:3 contain preview, cyan landmarks/statuses, HUD, settings, debug overlay and illustrated instructions.
 
 ## Control invariants
 
 1. Body and hand are simultaneous; there is no exclusive mode and no right-wrist-only steering.
-2. The capture canvas is mirrored before inference, so model coordinates match the mirrored preview. The camera frame (normally 640×480 4:3) is letterboxed into 320×240, preserving the full frame.
+2. The capture canvas is mirrored before inference, so model coordinates match the mirrored preview. The camera frame is letterboxed (aspect-preserving) into the configured inference canvas (normal 640×480, lite 320×240), preserving the full frame.
 3. `trackingValid` is true when body or selected hand is valid. Body loss preserves steering briefly; hand loss zeros altitude input and turbo immediately.
 4. Hand selection is locked during calibration. If two hands are visible, the user chooses; the unselected hand cannot take over after loss.
 5. `Closed_Fist` is turbo only; it never pauses or hovers. Open/other gestures use a short 120 ms off hysteresis; loss is immediate.

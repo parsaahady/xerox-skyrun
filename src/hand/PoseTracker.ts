@@ -1,13 +1,10 @@
 import type { GestureRecognizer, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { HandData, HandLabel, PosePoint } from './TrackingTypes';
-import type { DelegatePreference } from '../game/LaunchOptions';
+import type { DelegatePreference, Resolution } from '../game/LaunchOptions';
+import { INFER_NORMAL } from '../game/LaunchOptions';
 import { chooseDelegate, failureNote, isSoftwareRenderer } from './Delegate';
 import type { Delegate, GpuProbe, Model } from './Delegate';
 import { clampPoseFps, handTargetFps } from '../game/Tuning';
-
-/** Shared inference input size. A 4:3 frame matches the 640×480 camera capture without letterboxing. */
-export const POSE_INPUT_WIDTH = 320;
-export const POSE_INPUT_HEIGHT = 240;
 interface Result {
   type: string; model: Model; landmarks?: PosePoint[]; hands?: HandData[]; latency?: number; time?: number;
   delegates?: Record<Model, Delegate>; requested?: Record<Model, Delegate>; notes?: Record<Model, string>; gpu?: GpuProbe; message?: string;
@@ -38,7 +35,7 @@ export class PoseTracker {
   private worker: Worker | null = null; private pose: PoseLandmarker | null = null; private hand: GestureRecognizer | null = null;
   private canvas = document.createElement('canvas'); private ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
   private busy = { pose: false, hand: false }; private lastFrame = { pose: 0, hand: 0 }; private frameTime = 0; private closed = false; private failed = false; private generation = 0; private initCancel: (() => void) | null = null; private fpsTimes: Record<Model, number[]> = { pose: [], hand: [] }; private wasmPath = ''; private posePath = ''; private handPath = ''; private files: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>> | null = null;
-  constructor(readonly delegatePreference: DelegatePreference = 'auto', readonly lite = false) { this.canvas.width = POSE_INPUT_WIDTH; this.canvas.height = POSE_INPUT_HEIGHT; }
+  constructor(readonly delegatePreference: DelegatePreference = 'auto', readonly lite = false, readonly infer: Resolution = INFER_NORMAL) { this.canvas.width = infer.width; this.canvas.height = infer.height; }
   async init() {
     if (this.ready) return;
     const generation = ++this.generation; this.closed = false;
@@ -91,8 +88,9 @@ export class PoseTracker {
   private acceptHand(hands: HandData[], latency: number, timestamp?: number, capturedAt?: number) { const now = performance.now(); this.hands = hands; this.handInference = latency; this.handCapturedAt = capturedAt ?? timestamp ?? now; this.handReceivedAt = now; this.handLatency = timestamp ? Math.max(latency, now - timestamp) : latency; this.handLastSeen = hands.length ? now : 0; this.busy.hand = false; this.recordFps('hand'); }
   private recordFps(model: Model) { const now = performance.now(), list = this.fpsTimes[model]; list.push(now); while (list.length > 1 && now - list[0] > 1500) list.shift(); const value = list.length > 1 ? (list.length - 1) * 1000 / (now - list[0]) : 0; if (model === 'pose') this.poseFps = value; else this.handFps = value; }
   private drawFrame(video: HTMLVideoElement) {
-    const w = video.videoWidth || 640, h = video.videoHeight || 480, ratio = Math.min(POSE_INPUT_WIDTH / w, POSE_INPUT_HEIGHT / h), dw = w * ratio, dh = h * ratio;
-    this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, POSE_INPUT_WIDTH, POSE_INPUT_HEIGHT); this.ctx.translate(POSE_INPUT_WIDTH, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (POSE_INPUT_WIDTH - dw) / 2, (POSE_INPUT_HEIGHT - dh) / 2, dw, dh); this.ctx.restore();
+    const width = this.infer.width, height = this.infer.height;
+    const w = video.videoWidth || width, h = video.videoHeight || height, ratio = Math.min(width / w, height / h), dw = w * ratio, dh = h * ratio;
+    this.ctx.save(); this.ctx.fillStyle = '#07141e'; this.ctx.fillRect(0, 0, width, height); this.ctx.translate(width, 0); this.ctx.scale(-1, 1); this.ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh); this.ctx.restore();
   }
   async update(video: HTMLVideoElement, fps = 15) {
     const now = performance.now(), poseInterval = 1000 / clampPoseFps(fps), handInterval = 1000 / handTargetFps(this.lite, fps);
